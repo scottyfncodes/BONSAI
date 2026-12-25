@@ -292,3 +292,35 @@ test('shape handles do not leak onto other tabs', async ({ page }) => {
   await page.getByTestId('tab-collection').click();
   await expect(page.locator('.handle.tip')).toBeHidden();
 });
+
+test('a season plays as a time-lapse that can be skipped, and is saved before it ends', async ({ page }) => {
+  await open(page);
+  await waitSaved(page);
+  const before = await savedActive(page);
+  await page.getByTestId('tool-grow').click();
+  await page.getByTestId('grow-year').click();
+  await expect(page.getByTestId('passing')).toBeVisible();
+  await expect.poll(async () => (await savedActive(page))!.day).toBe(before!.day + 360);
+  await page.getByRole('button', { name: 'Skip' }).click();
+  await expect(page.getByTestId('passing')).toHaveCount(0);
+  // The panel is back and usable, and the grown tree can be undone.
+  await expect(page.getByTestId('grow-week')).toBeEnabled();
+  await page.getByTestId('undo').click();
+  await expect.poll(async () => (await savedActive(page))!.day).toBe(before!.day);
+});
+
+test('opens without a connection once visited', async ({ page, context }) => {
+  await open(page);
+  await waitSaved(page);
+  const before = await savedActive(page);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('[data-testid=viewport] canvas')).toBeVisible();
+  expect((await savedActive(page))!.id).toBe(before!.id);
+  // Growing runs in its own worker file: that has to be there too.
+  await page.getByTestId('tool-grow').click();
+  await page.getByTestId('grow-week').click();
+  await expect.poll(async () => (await savedActive(page))!.day).toBe(before!.day + 7);
+  await context.setOffline(false);
+});

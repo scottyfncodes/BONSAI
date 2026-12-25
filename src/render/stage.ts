@@ -2,19 +2,21 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { PotStyle, SurfaceStyle } from '../game/pots';
 import { potDims } from '../game/pots';
-import { type TreeLayout, bezierPoint, frameAt, layoutBounds, radiusAt } from '../tree/layout';
+import { type TreeLayout, bezierPoint, computeLayout, frameAt, layoutBounds, radiusAt } from '../tree/layout';
 import type { PrunePreview } from '../tree/ops';
+import { growthFrame } from '../tree/lapse';
 import { SPECIES, seasonOf } from '../tree/species';
 import type { BranchId, TreeState } from '../tree/types';
-import { type V3, clamp } from '../tree/vec';
+import { type V3, clamp, lerp, smoothstep } from '../tree/vec';
 import { buildBarkGeometry, buildWireGeometry } from './barkMesh';
 import { CameraRig, DIST_LIMITS } from './camera';
-import { type FoliageCluster, type FoliageMesh, buildFoliage, foliageClusters, foliageColor, highlightFoliage, snowAmount, windTime } from './foliage';
+import { type FoliageCluster, type FoliageMesh, type LeafGround, addSnow, buildFoliage, foliageClusters, foliageColor, highlightFoliage, snowAmount, snowOn, windTime } from './foliage';
 import { buildMarks } from './marks';
 import { SeasonParticles, petalTexture } from './particles';
 import { PORTRAIT_SCENERY, type Scenery, paintScenery } from './scenery';
 import { buildPot } from './potMesh';
 import { barkTexture, benchTexture, fadeTexture, mapleLeafTexture, radialTexture } from './textures';
+import { type Sky, lapseSeconds, skyAt } from './sky';
 
 export interface SceneInput {
   tree: TreeState;
@@ -61,7 +63,34 @@ export const BACKGROUNDS: Background[] = [
 
 const VERMILION = new THREE.Color('#d2492f');
 const GOLD = new THREE.Color('#f0cf6e');
+const AUTUMN_SKY = new THREE.Color('#ffe9d0');
+const AUTUMN_SUN = new THREE.Color('#ffdcb5');
+const WINTER_SKY = new THREE.Color('#eef2f7');
+const WINTER_SUN = new THREE.Color('#f2f5ff');
 const WIRE_COPPER = new THREE.Color('#b0663a');
+
+/** Linear in the middle, with the first and last `edge` of the time eased. */
+const easeEnds = (t: number, edge: number): number => {
+  const v = 1 / (1 - edge);
+  if (t < edge) return (v * t * t) / (2 * edge);
+  if (t > 1 - edge) return 1 - (v * (1 - t) ** 2) / (2 * edge);
+  return v * (t - edge / 2);
+};
+
+/** Time passing on the bench: the tree between two states, played like a film. */
+interface Lapse {
+  before: TreeState;
+  after: SceneInput;
+  t: number;
+  seconds: number;
+  /** Suns that cross the sky while it plays. */
+  suns: number;
+  frame: TreeState;
+  layout: TreeLayout;
+  /** Seconds since the tree was last rebuilt, and how long that took. */
+  sinceBuild: number;
+  buildMs: number;
+}
 
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
@@ -144,6 +173,7 @@ export class Stage {
 
     this.rig = new CameraRig(1);
     this.barkMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0 });
+    addSnow(this.barkMat);
 
     this.hemi = new THREE.HemisphereLight('#fff6e6', '#5e4c3c', 1.0);
     this.scene.add(this.hemi);
@@ -294,7 +324,8 @@ export class Stage {
   setPaused(p: boolean): void {
     if (this.paused === p) return;
     this.paused = p;
-    if (!p) {
+    if (p) this.finishLapse();
+    else {
       this.last = performance.now();
       this.invalidate();
     }
@@ -313,6 +344,7 @@ export class Stage {
       if (this.silhouette) this.applySilhouette();
       this.dirty = true;
     }
+    if (this.lapse) this.stepLapse(dt);
     let moving = this.rig.update(dt, this.reducedMotion);
     if (this.ambient && !this.reducedMotion) {
       windTime.value += dt;
@@ -328,7 +360,7 @@ export class Stage {
       this.effects = this.effects.filter((e) => e.update(dt));
       moving = true;
     }
-    if (moving || this.dirty) {
+    if (moving || this.dirty || this.lapse) {
       this.renderer.render(this.scene, this.rig.camera);
       this.dirty = false;
       for (const cb of this.frameListeners) cb();
@@ -356,29 +388,166 @@ export class Stage {
 
   setScene(input: SceneInput, force = false): void {
     const prev = this.input;
+    // Anything but the grown tree arriving ends the time-lapse: an undo, a cut, another tree.
+    if (this.lapse && input.tree !== this.lapse.after.tree) this.finishLapse();
     this.input = input;
-    if (force || !prev) this.rebuildTree();
+    if (this.armed && prev && prev.tree !== input.tree) this.beginLapse(this.armed, input);
+    if (this.lapse) this.lapse.after = input;
+    else if (force || !prev) this.rebuildTree();
     else if (prev.tree !== input.tree) {
       // Coalesce: many pointer moves per frame collapse into one rebuild.
       this.pendingTree = true;
     }
-    const potKey = JSON.stringify([input.pot, input.surface, input.tree.seed, seasonOf(input.tree.day) === 'winter']);
-    if (force || potKey !== this.potKey) {
-      this.potKey = potKey;
-      this.rebuildPot();
-    }
+    this.syncPot(force);
     this.syncParticles();
     this.applyHighlight();
     if (this.silhouette) this.applySilhouette();
     this.invalidate();
   }
 
+  private syncPot(force = false): void {
+    const input = this.input!;
+    const potKey = JSON.stringify([input.pot, input.surface, input.tree.seed, seasonOf(this.shownDay) === 'winter']);
+    if (!force && potKey === this.potKey) return;
+    this.potKey = potKey;
+    this.rebuildPot();
+  }
+
   private computeHome(): void {
     if (!this.input) return;
-    const b = layoutBounds(this.input.layout);
-    const width = Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]);
+    const layout = this.lapse?.layout ?? this.input.layout;
+    const b = layoutBounds(layout);
+    // The camera turns about the trunk: a lopsided crown needs room on its longer side.
+    const [rx, rz] = [Math.cos(this.rig.home.yaw), -Math.sin(this.rig.home.yaw)];
+    let side = 0;
+    let reach = 0;
+    for (const { end } of layout.values()) {
+      side = Math.max(side, Math.abs(end[0] * rx + end[2] * rz));
+      reach = Math.max(reach, Math.hypot(end[0], end[2]));
+    }
+    const width = Math.max(side * 2, reach * 1.6);
     const pot = potDims(this.input.pot);
-    this.rig.setHome(Math.max(b.max[1], 1.5), Math.max(width, pot.width), pot.height + 0.15, this.rig.camera.aspect);
+    // Foliage stands a little proud of the wood that carries it.
+    this.rig.setHome(Math.max(b.max[1] + 0.14, 1.5), Math.max(width + 0.16, pot.width), pot.height + 0.15, this.rig.camera.aspect);
+  }
+
+  // ---------------------------------------------------------------- time-lapse
+
+  private lapse: Lapse | null = null;
+  private armed: { before: TreeState; days: number } | null = null;
+  private settledWaiters: (() => void)[] = [];
+  /** Called as the calendar turns while time passes; null once it is still again. */
+  onLapse: ((day: number | null) => void) | null = null;
+
+  /** The day on show: the tree's own, or wherever the time-lapse has reached. */
+  get shownDay(): number {
+    return this.lapse?.frame.day ?? this.input?.tree.day ?? 0;
+  }
+
+  get lapsing(): boolean {
+    return !!this.lapse || !!this.armed;
+  }
+
+  /** The next tree handed to setScene has grown out of `before`: show how. */
+  playGrowth(before: TreeState, days: number): void {
+    this.finishLapse();
+    if (this.reducedMotion || this.paused || document.hidden || days <= 0) return;
+    this.armed = { before, days };
+    this.onLapse?.(before.day);
+  }
+
+  /** Resolves when no time-lapse is playing. */
+  settled(): Promise<void> {
+    if (!this.lapsing) return Promise.resolve();
+    return new Promise((resolve) => this.settledWaiters.push(resolve));
+  }
+
+  private beginLapse(from: { before: TreeState; days: number }, after: SceneInput): void {
+    this.armed = null;
+    const seconds = lapseSeconds(from.days);
+    this.lapse = {
+      before: from.before,
+      after,
+      t: 0,
+      seconds,
+      suns: Math.max(1, Math.round(seconds / 1.7)),
+      frame: from.before,
+      layout: computeLayout(from.before),
+      sinceBuild: 1,
+      buildMs: 0,
+    };
+  }
+
+  private stepLapse(dt: number): void {
+    const l = this.lapse!;
+    l.t += dt / l.seconds;
+    if (l.t >= 1) {
+      this.finishLapse();
+      return;
+    }
+    // Ease in and out so the days gather pace and then settle.
+    const u = clamp(easeEnds(l.t, 0.14), 0, 1);
+    this.applySky(skyAt(u * l.suns));
+    this.floorMat.color.lerp(this.floorColor, 1 - Math.exp(-dt * 3));
+    l.sinceBuild += dt;
+    // Rebuild as often as this device can afford, never more than 30 times a second.
+    if (l.sinceBuild < Math.max(1 / 30, (l.buildMs * 1.6) / 1000)) return;
+    const t0 = performance.now();
+    l.sinceBuild = 0;
+    l.frame = growthFrame(l.before, l.after.tree, lerp(l.before.day, l.after.tree.day, u));
+    l.layout = computeLayout(l.frame);
+    this.rebuildTree();
+    this.syncPot();
+    this.syncParticles();
+    if (this.silhouette) this.applySilhouette();
+    this.rehome(false);
+    l.buildMs = performance.now() - t0;
+    this.onLapse?.(l.frame.day);
+  }
+
+  /** End the time-lapse on its last frame (it finished, was skipped, or something changed). */
+  finishLapse(): void {
+    if (!this.lapsing) return;
+    this.armed = null;
+    if (this.lapse) {
+      this.lapse = null;
+      this.applySky(null);
+      this.floorMat.color.copy(this.floorColor);
+      this.rebuildTree();
+      this.syncPot();
+      this.syncParticles();
+      this.applyHighlight();
+      if (this.silhouette) this.applySilhouette();
+      this.rehome(false);
+    }
+    this.onLapse?.(null);
+    for (const done of this.settledWaiters.splice(0)) done();
+  }
+
+  /** Move the sun, and let the painted sky follow it through CSS variables. */
+  private applySky(sky: Sky | null): void {
+    const style = this.container.style;
+    if (!sky) {
+      this.sun.position.set(3.5, 7, 4.5);
+      this.sun.intensity = 2.3;
+      this.hemi.intensity = 1;
+      for (const v of ['--sun-x', '--sun-y', '--sun-o', '--night']) style.removeProperty(v);
+    } else {
+      this.sun.position.set(...sky.sun);
+      this.sun.intensity = 2.3 * sky.light;
+      this.hemi.intensity = 0.62 + 0.38 * sky.light;
+      style.setProperty('--sun-x', `${sky.disc[0].toFixed(1)}vw`);
+      style.setProperty('--sun-y', `${sky.disc[1].toFixed(1)}vh`);
+      style.setProperty('--sun-o', sky.light.toFixed(2));
+      style.setProperty('--night', ((1 - sky.light) * 0.3).toFixed(3));
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+    this.dirty = true;
+  }
+
+  private leafGround(): LeafGround {
+    const d = potDims(this.input!.pot);
+    return { bench: this.ground.position.y, soil: 0.075, rx: d.width / 2 - 0.1, rz: d.depthZ / 2 - 0.1 };
   }
 
   /**
@@ -413,49 +582,67 @@ export class Stage {
   }
 
   private rebuildTree(): void {
+    // Time-lapse frames redraw foliage into the same buffers instead of reallocating them.
+    const reuse = this.lapse && this.lapseFoliage ? this.foliage : null;
+    if (!reuse) this.foliage?.dispose();
     for (const d of this.disposeTree) d();
     this.disposeTree = [];
     this.treeGroup.clear();
     const input = this.input!;
-    const sp = SPECIES[input.tree.species];
+    const tree = this.lapse?.frame ?? input.tree;
+    const layout = this.lapse?.layout ?? input.layout;
+    const sp = SPECIES[tree.species];
     const tex = barkTexture(sp);
-    this.barkMat.map = tex;
-    this.barkMat.bumpMap = tex;
-    this.barkMat.bumpScale = sp.bark.furrow * 2.2;
-    this.barkMat.color.set('#ffffff').multiplyScalar(1.3);
-    this.barkMat.needsUpdate = true;
+    if (this.barkMat.map !== tex) {
+      this.barkMat.map = tex;
+      this.barkMat.bumpMap = tex;
+      this.barkMat.bumpScale = sp.bark.furrow * 2.2;
+      this.barkMat.color.set('#ffffff').multiplyScalar(1.3);
+      this.barkMat.needsUpdate = true;
+    }
 
     this.renderer.shadowMap.needsUpdate = true;
-    const barkGeo = buildBarkGeometry(input.tree, input.layout, sp, { quality: this.interactiveQuality ? 'low' : 'high' });
+    const coarse = this.interactiveQuality || (this.lapse?.buildMs ?? 0) > 18;
+    const barkGeo = buildBarkGeometry(tree, layout, sp, { quality: coarse ? 'low' : 'high' });
     const bark = new THREE.Mesh(barkGeo, this.barkMat);
     bark.castShadow = true;
     bark.receiveShadow = true;
     this.treeGroup.add(bark);
     this.disposeTree.push(() => barkGeo.dispose());
 
-    this.clusters = foliageClusters(input.tree, input.layout, sp);
-    this.foliage = buildFoliage(input.tree, this.clusters, sp, input.layout);
+    this.clusters = foliageClusters(tree, layout, sp, this.lapse?.after.tree);
+    this.lapseFoliage = !!this.lapse;
+    this.foliage = buildFoliage(tree, this.clusters, sp, layout, { reuse, ground: this.leafGround(), falling: this.lapseFoliage });
     this.treeGroup.add(this.foliage.object);
-    const f = this.foliage;
-    this.disposeTree.push(() => f.dispose());
 
-    const wired = Object.values(input.tree.branches).filter((b) => b.wire).map((b) => b.id);
-    const wireGeo = buildWireGeometry(input.tree, input.layout, wired);
+    const wired = Object.values(tree.branches).filter((b) => b.wire).map((b) => b.id);
+    const wireGeo = buildWireGeometry(tree, layout, wired);
     if (wireGeo) {
       const w = new THREE.Mesh(wireGeo, this.wireMat);
       w.castShadow = true;
       this.treeGroup.add(w);
       this.disposeTree.push(() => wireGeo.dispose());
     }
-    const marks = buildMarks(input.tree, input.layout, sp);
+    const marks = buildMarks(tree, layout, sp);
     this.treeGroup.add(marks.group);
     this.disposeTree.push(() => marks.dispose());
+    this.applySeason();
+  }
 
-    // Season shifts the light a touch – and in winter, snow settles on the pads.
-    const season = seasonOf(input.tree.day);
-    snowAmount.value = season === 'winter' ? 0.85 : 0;
-    this.hemi.color.set(season === 'autumn' ? '#ffe9d0' : season === 'winter' ? '#eef2f7' : '#fff6e6');
-    this.sun.color.set(season === 'autumn' ? '#ffdcb5' : season === 'winter' ? '#f2f5ff' : '#fff1dc');
+  /** The current foliage mesh belongs to a running time-lapse and can be redrawn in place. */
+  private lapseFoliage = false;
+
+  /** The season tints the light, and in winter snow settles. Continuous, so a time-lapse never jumps. */
+  private applySeason(): void {
+    const day = this.shownDay;
+    snowAmount.value = snowOn(day);
+    const year = (((day % 360) + 360) % 360) / 90;
+    // How deep into autumn / winter we are: 1 mid-season, 0 a full season away.
+    const near = (centre: number) => smoothstep(0, 1, 1 - Math.min(Math.abs(year - centre), 4 - Math.abs(year - centre)) / 1.1);
+    const autumn = near(2.5);
+    const winter = near(3.5);
+    this.hemi.color.set('#fff6e6').lerp(AUTUMN_SKY, autumn).lerp(WINTER_SKY, winter);
+    this.sun.color.set('#fff1dc').lerp(AUTUMN_SUN, autumn).lerp(WINTER_SUN, winter);
   }
 
   private rebuildPot(): void {
@@ -463,7 +650,7 @@ export class Stage {
     this.potGroup.clear();
     const input = this.input!;
     this.renderer.shadowMap.needsUpdate = true;
-    const p = buildPot(input.pot, input.surface, input.tree.seed, seasonOf(input.tree.day) === 'winter');
+    const p = buildPot(input.pot, input.surface, input.tree.seed, seasonOf(this.shownDay) === 'winter');
     this.potGroup.add(p.group);
     this.disposePot = p.dispose;
     const d = potDims(input.pot);
@@ -520,7 +707,7 @@ export class Stage {
   }
 
   private syncParticles(): void {
-    const season = this.input ? seasonOf(this.input.tree.day) : null;
+    const season = this.input ? seasonOf(this.shownDay) : null;
     const want = this.ambient && !this.silhouette && season ? season : null;
     if (this.particles && (!want || this.particles.season !== want || Math.abs(this.ground.position.y - this.particlesFloor) > 1e-3)) {
       this.fxGroup.remove(this.particles.mesh);
@@ -538,9 +725,13 @@ export class Stage {
 
   /** Tint the bench to sit naturally in the current scenery. */
   setFloorColor(color: string): void {
-    this.floorMat.color.set(color).multiplyScalar(0.97);
+    this.floorColor.set(color).multiplyScalar(0.97);
+    // While time passes the bench drifts to its new season with the backdrop.
+    if (!this.lapse) this.floorMat.color.copy(this.floorColor);
     this.invalidate();
   }
+
+  private floorColor = new THREE.Color('#e6dccb');
 
   setTurntable(on: boolean): void {
     this.rig.autoOrbit = on && !this.reducedMotion ? 0.32 : 0;
@@ -549,6 +740,7 @@ export class Stage {
 
   setHighlight(h: Highlight): void {
     this.highlight = h;
+    if (h.selected) this.finishLapse();
     this.applyHighlight();
     this.invalidate();
   }
@@ -561,7 +753,7 @@ export class Stage {
     this.overlayGroup.clear();
     this.cutRing = null;
     const input = this.input;
-    if (!input) return;
+    if (!input || this.lapse) return;
     const { selected, removal, tone } = this.highlight;
     const sp = SPECIES[input.tree.species];
     const ids = new Set<BranchId>();
@@ -880,6 +1072,7 @@ export class Stage {
     height: number;
     background: Background;
     caption?: { title: string; lines: string[] };
+    framing?: { center: number; fill: number };
     type?: 'image/png' | 'image/jpeg';
   }): Promise<Blob | null> {
     const out = await this.captureCanvas(opts);
@@ -1005,6 +1198,8 @@ export class Stage {
 
   dispose(): void {
     cancelAnimationFrame(this.raf);
+    this.settledWaiters.splice(0).forEach((done) => done());
+    this.foliage?.dispose();
     for (const d of this.disposeTree) d();
     for (const d of this.overlayDispose) d();
     for (const d of this.disposers) d();

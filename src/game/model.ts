@@ -119,10 +119,10 @@ export function ageYears(r: TreeRecord): number {
   return r.baseAgeYears + Math.floor((r.work.tree.day - 20) / YEAR_DAYS);
 }
 
-/** "Spring · Year 2" – the in-game calendar for a tree. */
-export function calendarLabel(tree: TreeState): string {
-  const season = seasonOf(tree.day);
-  const year = Math.floor(tree.day / YEAR_DAYS) + 1;
+/** "Spring · Year 2" – the in-game calendar. */
+export function calendarLabel(day: number): string {
+  const season = seasonOf(day);
+  const year = Math.floor(day / YEAR_DAYS) + 1;
   return `${season[0]!.toUpperCase()}${season.slice(1)} · Year ${year}`;
 }
 

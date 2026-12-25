@@ -20,6 +20,7 @@ import {
   updateSettings,
 } from '../app/actions';
 import { type Sheet, useStore } from '../app/store';
+import { sound } from '../audio/sound';
 import { challengeDef, variantDef } from '../game/challenges';
 import { STYLE_LABELS, type TreeStyle, styleOf } from '../game/model';
 import { unlockDef } from '../game/unlocks';
@@ -353,9 +354,11 @@ function SettingsSheet() {
         <button className="chip" aria-pressed={st.motion} onClick={() => updateSettings({ motion: !st.motion })}>
           Living motion {st.motion ? 'on' : 'off'} <span style={{ opacity: 0.6, fontWeight: 400 }}>(wind &amp; seasons)</span>
         </button>
-        <button className="chip" aria-pressed={st.haptics} onClick={() => updateSettings({ haptics: !st.haptics })}>
-          Haptics {st.haptics ? 'on' : 'off'} <span style={{ opacity: 0.6, fontWeight: 400 }}>(where supported)</span>
-        </button>
+        {sound.canVibrate && (
+          <button className="chip" aria-pressed={st.haptics} onClick={() => updateSettings({ haptics: !st.haptics })}>
+            Vibration {st.haptics ? 'on' : 'off'}
+          </button>
+        )}
       </div>
 
       <h3 className="section-title" style={{ fontSize: 18, margin: '22px 0 6px' }}>Your trees</h3>
