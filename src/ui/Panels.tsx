@@ -28,7 +28,8 @@ import {
 } from '../app/actions';
 import { emitFx, view } from '../app/bus';
 import { type StudioState, activeRecord, getState, useStore } from '../app/store';
-import { branchLabel, type TreeRecord, type Workpiece } from '../game/model';
+import { microSeason, nextSeason } from '../game/almanac';
+import { type HeirloomLink, branchLabel, type TreeRecord, type Workpiece } from '../game/model';
 import { POT_COLORS, POT_SHAPES, STONE_KINDS } from '../game/pots';
 import { type Metric, analyze } from '../game/scoring';
 import { unlockDef } from '../game/unlocks';
@@ -277,31 +278,36 @@ const SPANS = [
   { days: 360, label: '1 year', id: 'grow-year' },
 ];
 
-export function GrowPanel({ st }: { st: StudioState }) {
-  const record = useStore(activeRecord);
-  const tree = st.history.present.tree;
-  if (!record) return null;
-  const vig = Math.round(tree.health * 100);
+function CareHead({ title, record, health }: { title: string; record: TreeRecord; health: number }) {
+  const vig = Math.round(health * 100);
   const sunny = record.care.placement === 'sun';
   return (
-    <div className="panel" data-testid="panel-grow">
-      <div className="panel-line">
-        <div className="panel-main">
-          <div className="panel-title">Let time pass</div>
-          <div className="vigour" role="meter" aria-label={`Vigour ${vig}%`} aria-valuenow={vig} aria-valuemin={0} aria-valuemax={100}>
-            <span className="panel-sub">Vigour {vig}%</span>
-            <span className="meter">
-              <i style={{ width: `${vig}%`, background: vig < 50 ? 'var(--gold)' : undefined }} />
-            </span>
-          </div>
+    <div className="panel-line">
+      <div className="panel-main">
+        <div className="panel-title">{title}</div>
+        <div className="vigour" role="meter" aria-label={`Vigour ${vig}%`} aria-valuenow={vig} aria-valuemin={0} aria-valuemax={100}>
+          <span className="panel-sub">Vigour {vig}%</span>
+          <span className="meter">
+            <i style={{ width: `${vig}%`, background: vig < 50 ? 'var(--gold)' : undefined }} />
+          </span>
         </div>
-        <button className="chip" aria-pressed={record.care.feed} onClick={() => setCare({ feed: !record.care.feed })}>
-          Feed
-        </button>
-        <button className="chip" onClick={() => setCare({ placement: sunny ? 'partial' : 'sun' })} aria-label={sunny ? 'In full sun. Move to part shade' : 'In part shade. Move to full sun'}>
-          {sunny ? 'Full sun' : 'Part shade'}
-        </button>
       </div>
+      <button className="chip" aria-pressed={record.care.feed} onClick={() => setCare({ feed: !record.care.feed })}>
+        Feed
+      </button>
+      <button className="chip" onClick={() => setCare({ placement: sunny ? 'partial' : 'sun' })} aria-label={sunny ? 'In full sun. Move to part shade' : 'In part shade. Move to full sun'}>
+        {sunny ? 'Full sun' : 'Part shade'}
+      </button>
+    </div>
+  );
+}
+
+export function GrowPanel({ st }: { st: StudioState }) {
+  const record = useStore(activeRecord);
+  if (!record) return null;
+  return (
+    <div className="panel" data-testid="panel-grow">
+      <CareHead title="Let time pass" record={record} health={st.history.present.tree.health} />
       <div className="spans" role="group" aria-label="Grow for">
         {SPANS.map((x) => (
           <button key={x.days} className="btn small" onClick={() => void grow(x.days)} disabled={st.growing} data-testid={x.id}>
@@ -309,6 +315,23 @@ export function GrowPanel({ st }: { st: StudioState }) {
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** The Heirloom has no buttons for time: only what day it is, by the old almanac. */
+export function HeirloomPanel({ st, record, link }: { st: StudioState; record: TreeRecord; link: HeirloomLink }) {
+  const now = new Date();
+  const next = nextSeason(now, link.southern);
+  return (
+    <div className="panel" data-testid="panel-grow">
+      <CareHead title="In its own time" record={record} health={st.history.present.tree.health} />
+      <p className="almanac" data-testid="almanac">
+        <q>{microSeason(now, link.southern)}</q>
+        <span>
+          {next.days === 1 ? `${next.season} begins tomorrow` : `${next.season} begins in ${next.days} days`}
+        </span>
+      </p>
     </div>
   );
 }

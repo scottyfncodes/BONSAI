@@ -11,6 +11,7 @@ import {
   openPortrait,
   openSheet,
   openTree,
+  plantHeirloom,
   renameTree,
   requestPersistentStorage,
   setStyleOverride,
@@ -22,10 +23,11 @@ import {
 import { type Sheet, useStore } from '../app/store';
 import { sound } from '../audio/sound';
 import { STAR_THRESHOLDS, challengeDef, variantDef } from '../game/challenges';
+import { guessSouthern, treeDayOf } from '../game/almanac';
 import { STYLE_LABELS, type TreeStyle, styleOf } from '../game/model';
 import { unlockDef } from '../game/unlocks';
 import { PRESET_LABELS, type SaplingPreset } from '../tree/generate';
-import { SPECIES, SPECIES_IDS } from '../tree/species';
+import { SPECIES, SPECIES_IDS, seasonOf } from '../tree/species';
 import type { SpeciesId } from '../tree/types';
 import { downloadBlob } from './Gallery';
 import { IconCamera, IconDownload, IconLock, IconPencil, IconPlus, IconSettings, IconTrash, TreeMark } from './icons';
@@ -63,6 +65,7 @@ export function Sheets() {
 /** What a screen reader announces when each sheet opens. */
 const SHEET_NAMES: Record<NonNullable<Sheet>['kind'], string> = {
   newTree: 'Start a tree',
+  heirloom: 'Plant an heirloom',
   treeOptions: 'Tree options',
   rename: 'Rename tree',
   confirmDelete: 'Delete tree',
@@ -75,6 +78,8 @@ function SheetBody({ sheet }: { sheet: NonNullable<Sheet> }) {
   switch (sheet.kind) {
     case 'newTree':
       return <NewTree />;
+    case 'heirloom':
+      return <PlantHeirloom />;
     case 'treeOptions':
       return <TreeOptions id={sheet.treeId} />;
     case 'rename':
@@ -93,22 +98,13 @@ function SheetBody({ sheet }: { sheet: NonNullable<Sheet> }) {
 const SPECIES_TINT: Record<SpeciesId, string> = { juniper: '#e5ead6', maple: '#f7ddd5', pine: '#dfe5dc' };
 const SPECIES_INK: Record<SpeciesId, string> = { juniper: '#5d7838', maple: '#cf472d', pine: '#3c5124' };
 
-function NewTree() {
-  const [species, setSpecies] = useState<SpeciesId>('juniper');
-  const [preset, setPreset] = useState<SaplingPreset>('nursery');
-  const presets: { id: SaplingPreset; unlock?: string }[] = [
-    { id: 'nursery' },
-    { id: 'literati', unlock: 'sapling:literati' },
-    { id: 'collected', unlock: 'sapling:collected' },
-  ];
+function SpeciesPicker({ species, onPick }: { species: SpeciesId; onPick: (id: SpeciesId) => void }) {
   return (
     <>
-      <h2>Start a tree</h2>
-      <p className="lead">Each species grows, bends and heals differently.</p>
       {SPECIES_IDS.map((id) => {
         const sp = SPECIES[id];
         return (
-          <button key={id} className="option" aria-pressed={species === id} onClick={() => setSpecies(id)} data-testid={`species-${id}`}>
+          <button key={id} className="option" aria-pressed={species === id} onClick={() => onPick(id)} data-testid={`species-${id}`}>
             <span className="o-swatch" style={{ background: SPECIES_TINT[id], color: SPECIES_INK[id] }}>
               <TreeMark style={{ width: 30, height: 30 }} />
             </span>
@@ -128,6 +124,23 @@ function NewTree() {
           </button>
         );
       })}
+    </>
+  );
+}
+
+function NewTree() {
+  const [species, setSpecies] = useState<SpeciesId>('juniper');
+  const [preset, setPreset] = useState<SaplingPreset>('nursery');
+  const presets: { id: SaplingPreset; unlock?: string }[] = [
+    { id: 'nursery' },
+    { id: 'literati', unlock: 'sapling:literati' },
+    { id: 'collected', unlock: 'sapling:collected' },
+  ];
+  return (
+    <>
+      <h2>Start a tree</h2>
+      <p className="lead">Each species grows, bends and heals differently.</p>
+      <SpeciesPicker species={species} onPick={setSpecies} />
       <div className="row" style={{ margin: '6px 0 16px' }} role="group" aria-label="Starting material">
         {presets.map((p) => {
           const locked = !hasUnlock(p.unlock);
@@ -143,6 +156,42 @@ function NewTree() {
         <IconPlus /> Put it on the bench
       </button>
     </>
+  );
+}
+
+function PlantHeirloom() {
+  const [species, setSpecies] = useState<SpeciesId>('maple');
+  const [name, setName] = useState('');
+  const [southern, setSouthern] = useState(() => guessSouthern());
+  const season = seasonOf(treeDayOf(new Date(), southern));
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        plantHeirloom(species, name, southern);
+      }}
+    >
+      <h2>Plant an heirloom</h2>
+      <p className="lead">
+        One tree, on the real calendar. A day here is a day there. It can’t be hurried and it can’t die, and it will never ask you to come back.
+      </p>
+      <SpeciesPicker species={species} onPick={setSpecies} />
+      <input className="field" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} aria-label="Name" placeholder="Name it, or let it be named" />
+      <div className="row" style={{ margin: '12px 0 16px' }} role="group" aria-label="Where you are">
+        <button type="button" className="chip" aria-pressed={!southern} onClick={() => setSouthern(false)}>
+          Northern half
+        </button>
+        <button type="button" className="chip" aria-pressed={southern} onClick={() => setSouthern(true)}>
+          Southern half
+        </button>
+        <span className="hint" style={{ alignSelf: 'center' }}>
+          It’s {season} outside
+        </span>
+      </div>
+      <button type="submit" className="btn primary wide" data-testid="plant">
+        <IconPlus /> Plant it today
+      </button>
+    </form>
   );
 }
 
@@ -223,7 +272,7 @@ function ConfirmDelete({ id }: { id: string }) {
   return (
     <>
       <h2>Delete “{r.name}”?</h2>
-      <p className="lead">This removes the tree and its edit history from this device. Portraits you saved stay in the Gallery.</p>
+      <p className="lead">This removes the tree and its edit history from this device. Portraits you saved stay in the Gallery.{r.heirloom ? ' A new heirloom would start again from its first day.' : ''}</p>
       <div className="row">
         <button className="btn grow" onClick={closeSheet}>
           Keep it

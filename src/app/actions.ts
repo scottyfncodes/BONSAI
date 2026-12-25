@@ -1,6 +1,7 @@
 import { sound } from '../audio/sound';
 import { CHALLENGES, bestOf, challengeDef, evaluateChallenge, restLeft, rewardsFor, variantDef } from '../game/challenges';
-import { type TreeRecord, type Workpiece, branchLabel, createRecord, newId } from '../game/model';
+import { spanWords } from '../game/almanac';
+import { type TreeRecord, type Workpiece, branchLabel, createHeirloom, createRecord, daysBehind, newId, suggestName } from '../game/model';
 import { type PotStyle, type Stone, type StoneKind, type SurfaceStyle, MAX_STONES } from '../game/pots';
 import { unlockDef } from '../game/unlocks';
 import { browserKV, type KV } from '../persist/kv';
@@ -23,6 +24,7 @@ import {
 import { lapseSeconds } from '../render/sky';
 import type { SceneInput } from '../render/stage';
 import type { SaplingPreset } from '../tree/generate';
+import { type GrowthReport, MAX_ADVANCE_DAYS } from '../tree/growth';
 import { createHistory, push, redo as redoH, replace, undo as undoH } from '../tree/history';
 import { computeLayout } from '../tree/layout';
 import {
@@ -39,7 +41,7 @@ import { mulberry32 } from '../tree/rng';
 import type { BranchId, Care, SpeciesId } from '../tree/types';
 import { clock, emitFx, view } from './bus';
 import { runGrowth } from './growthClient';
-import { type Route, type Sheet, type StudioState, type ToolId, getState, setState } from './store';
+import { type Route, type Sheet, type StudioState, type ToolId, activeRecord, getState, heirloomOf, setState } from './store';
 
 let kv: KV | null = null;
 const SAVE_DELAY = 450;
@@ -193,6 +195,8 @@ export function importCollection(text: string): void {
     const exists = getState().trees[t.id];
     if (exists && JSON.stringify(exists) === JSON.stringify(t)) continue;
     // Also avoid ids held by saves this version can't load (newer or quarantined).
+    // There is only ever one Heirloom: a second one arrives as an ordinary tree.
+    if (t.heirloom && heirloomOf(getState())) delete t.heirloom;
     const clash = !!exists || (!!kv && treeKeyExists(kv, t.id));
     addRecord(clash ? { ...t, id: newId(), name: `${t.name} (imported)` } : t);
     added++;
@@ -358,6 +362,15 @@ export function newTree(species: SpeciesId, preset: SaplingPreset): void {
   openTree(r.id);
   sound.rustle(0.6);
   toast(`A new ${species === 'maple' ? 'maple' : species} is on your bench.`, 'success');
+}
+
+export function plantHeirloom(species: SpeciesId, name: string, southern: boolean): void {
+  if (heirloomOf(getState())) return;
+  const r = createHeirloom(species, name.trim().slice(0, 40) || suggestName(Date.now() % 997, species), southern);
+  addRecord(r);
+  openTree(r.id);
+  sound.rustle(0.6);
+  toast('Planted. It will be here whenever you come back.', 'success');
 }
 
 export function renameTree(id: string, name: string): void {
@@ -607,16 +620,35 @@ export function removeWireFromSelected(): void {
   if (res.note) toast(res.note, res.note.startsWith('Fully') ? 'success' : 'info');
 }
 
+/** Let time pass for the tree on the bench. The Heirloom can't be hurried: it follows the calendar. */
 export async function grow(days: number): Promise<void> {
+  const id = getState().activeId;
+  if (id && !getState().trees[id]?.heirloom) await passTime(days);
+}
+
+/** Bring the Heirloom up to today, showing what happened while the player was away. */
+export async function tendHeirloom(): Promise<void> {
+  const r = activeRecord(getState());
+  const days = r ? daysBehind(r) : 0;
+  if (days > 0) await passTime(days, true);
+}
+
+/** `real` time is not an edit: it can't be undone, and only speaks up when there is something to tell. */
+async function passTime(days: number, real = false): Promise<void> {
   const st = studio();
   const id = getState().activeId;
   const r = id ? getState().trees[id] : null;
-  if (!st || !r || !id || st.growing) return;
+  if (!st || !r || !id || st.growing || st.dragging) return;
   const work = st.history.present;
   setStudio({ growing: true });
-  let result: Awaited<ReturnType<typeof runGrowth>>;
+  let tree = work.tree;
+  const reports: GrowthReport[] = [];
   try {
-    result = await runGrowth(work.tree, days, r.care);
+    for (let left = days; left > 0; left -= MAX_ADVANCE_DAYS) {
+      const step = await runGrowth(tree, Math.min(left, MAX_ADVANCE_DAYS), real ? { ...r.care, unwire: true } : r.care);
+      tree = step.tree;
+      reports.push(step.report);
+    }
   } catch {
     setStudio({ growing: false });
     toast('Growth could not be simulated. Your tree is unchanged.', 'error');
@@ -626,26 +658,37 @@ export async function grow(days: number): Promise<void> {
   // The player switched trees or edited meanwhile: don't overwrite their work.
   if (!now || getState().activeId !== id || now.history.present !== work) {
     if (now) setStudio({ growing: false });
-    toast('Growth was cancelled because the tree changed.', 'warn');
+    if (!real) toast('Growth was cancelled because the tree changed.', 'warn');
     return;
   }
-  const { tree, report } = result;
+  const report = reports[reports.length - 1]!;
   // The grown tree is saved at once; the time-lapse only shows how it got there.
   clock.start(work.tree.day, tree.day);
   emitFx({ type: 'grow', before: work.tree, days });
   sound.passage(clock.day === null ? 0.9 : lapseSeconds(days), work.tree.day, tree.day);
-  commit({ ...work, tree }, { lastReport: report, growing: false, selected: tree.branches[now.selected ?? ''] ? now.selected : null });
+  const patch = { lastReport: report, growing: false, selected: tree.branches[now.selected ?? ''] ? now.selected : null };
+  if (real) {
+    setStudio({ history: createHistory({ ...work, tree }), ...patch });
+    updateRecord(id, (rec) => ({ ...rec, work: { ...work, tree } }));
+  } else commit({ ...work, tree }, patch);
+  const count = (of: (x: GrowthReport) => number) => reports.reduce((n, x) => n + of(x), 0);
+  const shoots = count((x) => x.newShoots.length);
+  const healed = count((x) => x.woundsClosed);
+  const set = count((x) => x.wiresSet.length);
+  const thinning = count((x) => x.dieback.length);
   const bits: string[] = [];
-  if (report.newShoots.length) bits.push(`${report.newShoots.length} new shoot${report.newShoots.length > 1 ? 's' : ''}`);
-  if (report.woundsClosed) bits.push(`${report.woundsClosed} cut${report.woundsClosed > 1 ? 's' : ''} healed`);
-  if (report.wiresSet.length) bits.push(`${report.wiresSet.length} wired branch${report.wiresSet.length > 1 ? 'es' : ''} set`);
+  if (shoots) bits.push(`${shoots} new shoot${shoots > 1 ? 's' : ''}`);
+  if (healed) bits.push(`${healed} cut${healed > 1 ? 's' : ''} healed`);
+  if (set) bits.push(`${set} wired branch${set > 1 ? 'es' : ''} set`);
   if (report.wireBiting.length) bits.push(`wire biting on ${report.wireBiting.length}`);
-  if (report.dieback.length) bits.push(`${report.dieback.length} shaded twig${report.dieback.length > 1 ? 's' : ''} thinning`);
-  const summary = bits.length ? bits.join(' · ') : 'The tree rests.';
+  if (thinning) bits.push(`${thinning} shaded twig${thinning > 1 ? 's' : ''} thinning`);
   await clock.idle();
   sound.endPassage();
+  if (real && days < 7 && !shoots && !healed && !set) return;
+  const news = bits.length ? bits.join(' · ') : 'The tree rests.';
+  const summary = real ? `${spanWords(days)} went by · ${news}` : news;
   toast(summary, report.wireBiting.length ? 'warn' : 'info');
-  announce(`${days} days passed. ${summary}`);
+  announce(real ? summary : `${days} days passed. ${summary}`);
 }
 
 export function setCare(care: Partial<Care>): void {

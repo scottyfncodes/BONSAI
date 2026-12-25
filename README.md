@@ -63,6 +63,14 @@ Challenges are marked by three judges (`src/game/judges.ts`), and no mark is sho
 - Fine branching is worth the most to two of the three, and only growing seasons produce it.
 - A tree must meet its brief before it can be presented, and rests a season before it can be shown again.
 
+## The Heirloom
+
+One tree per collection lives on the real calendar (`src/game/almanac.ts`).
+
+- A real season is one of the tree's seasons, whatever its length in days, in either hemisphere. The hemisphere is guessed from the time zone and can be changed when planting.
+- It catches up whenever it is opened, and the time away plays as a time-lapse. Real time can't be undone or hurried.
+- It can't die, wire comes off by itself once a branch has set, and nothing ever asks the player to come back.
+
 ## Save data
 
 Saves live on this device only (localStorage + IndexedDB):

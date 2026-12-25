@@ -34,6 +34,7 @@ export interface StudioState {
 
 export type Sheet =
   | { kind: 'newTree' }
+  | { kind: 'heirloom' }
   | { kind: 'treeOptions'; treeId: string }
   | { kind: 'rename'; treeId: string }
   | { kind: 'confirmDelete'; treeId: string }
@@ -119,4 +120,6 @@ export function useStore<T>(selector: (s: AppState) => T): T {
 
 /** Convenience: the work currently shown in the Studio. */
 export const presentWork = (s: AppState): Workpiece | null => s.studio?.history.present ?? null;
+/** The tree on the real calendar, once planted. */
+export const heirloomOf = (s: AppState): TreeRecord | null => Object.values(s.trees).find((r) => r.heirloom) ?? null;
 export const activeRecord = (s: AppState): TreeRecord | null => (s.activeId ? (s.trees[s.activeId] ?? null) : null);
