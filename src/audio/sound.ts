@@ -198,13 +198,78 @@ class SoundEngine {
     for (let i = 0; i < n; i++) this.tone(ctx, { t: t + i * 0.11, freq: notes[i % notes.length]!, dur: 0.7, gain: 0.06 });
   }
 
-  /** Time passing: a breath of wind and leaves. */
-  growth(): void {
-    const ctx = this.ready('growth', 300);
+  private passing: { end(): void } | null = null;
+
+  /**
+   * Time passing: wind that swells and falls for as long as the time-lapse
+   * plays, and a plucked phrase as each season turns – its pitch set by the season.
+   */
+  passage(seconds: number, fromDay: number, toDay: number): void {
+    this.endPassage();
+    const ctx = this.ready('passage', 200);
     if (!ctx) return;
     const t = ctx.currentTime;
-    this.noiseBurst(ctx, { t, dur: 0.9, freq: 600, q: 0.7, gain: 0.12, type: 'lowpass', sweepTo: 1800 });
-    this.rustle(0.4);
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(420, t);
+    f.frequency.linearRampToValueAtTime(1500, t + seconds * 0.45);
+    f.frequency.linearRampToValueAtTime(420, t + seconds);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.13, t + Math.min(1, seconds * 0.3));
+    g.gain.setValueAtTime(0.13, t + seconds * 0.7);
+    g.gain.linearRampToValueAtTime(0.0001, t + seconds + 0.3);
+    src.connect(f).connect(g).connect(this.master!);
+    src.start(t);
+    src.stop(t + seconds + 0.4);
+    // One phrase per season crossed (and one to begin with).
+    const timers: number[] = [];
+    const phrases: number[][] = [
+      [587.33, 698.46, 880], // spring
+      [523.25, 659.25, 783.99], // summer
+      [440, 523.25, 659.25], // autumn
+      [329.63, 440, 493.88], // winter
+    ];
+    const first = Math.floor(fromDay / 90);
+    const last = Math.floor(toDay / 90);
+    for (let s = first; s <= last; s++) {
+      const at = s === first ? 0.05 : ((s * 90 - fromDay) / Math.max(1, toDay - fromDay)) * seconds;
+      if (s > first && at > seconds - 0.2) continue;
+      timers.push(window.setTimeout(() => this.pluck(phrases[((s % 4) + 4) % 4]!), at * 1000));
+    }
+    this.passing = {
+      end: () => {
+        for (const x of timers) window.clearTimeout(x);
+        g.gain.cancelScheduledValues(ctx.currentTime);
+        g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.12);
+        src.stop(ctx.currentTime + 0.8);
+      },
+    };
+  }
+
+  /** Time stands still again (it ran out, or was skipped). */
+  endPassage(): void {
+    try {
+      this.passing?.end();
+    } catch {
+      /* already stopped */
+    }
+    this.passing = null;
+  }
+
+  /** A few soft koto-like plucks. */
+  private pluck(notes: number[]): void {
+    if (!this.ctx || !this.master || this.muted) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    notes.forEach((freq, i) => {
+      const at = t + i * 0.16;
+      this.tone(ctx, { t: at, freq, dur: 1.4, gain: 0.05, type: 'triangle' });
+      this.tone(ctx, { t: at, freq: freq * 2.003, dur: 0.6, gain: 0.014 });
+    });
   }
 
   private startAmbient(): void {
@@ -260,6 +325,9 @@ class SoundEngine {
     this.ambientStop = null;
     this.ambientGain = null;
   }
+
+  /** iPhone browsers have no vibration API, so the setting only appears where it does something. */
+  readonly canVibrate = typeof navigator !== 'undefined' && typeof (navigator as Nav).vibrate === 'function';
 
   /** Subtle haptic tick, only where the platform supports it. */
   haptic(pattern: number | number[] = 8): void {

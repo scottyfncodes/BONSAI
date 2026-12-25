@@ -25,6 +25,7 @@ src/tree/     Pure tree core – no renderer, no DOM. Fully unit-tested.
   generate.ts   Deterministic sapling generation per species and preset
   ops.ts        Prune / shorten / shape (with physical bounds) / wire – pure functions
   growth.ts     Seasons, light, apical dominance, bud break, pipe-model thickening, healing, wire setting
+  lapse.ts      Any moment between two states of a tree, for time-lapses
   history.ts    Snapshot undo/redo
   validate.ts   Structural validation of loaded trees
 src/game/     Records, pots, scoring, challenges, unlocks
@@ -50,6 +51,7 @@ Key design decisions:
 - **Trunk character**: surface roots (nebari) flare into the soil. Junipers carry a twisting band of bleached deadwood (shari).
 - **Foliage**: pads are sculpted, with flat shaded undersides and a world-space grain shader that reads as sprays. Foliage self-shadows and sways in a gentle wind (vertex shader). Snow settles on it in winter.
 - **Season**: spring petals, summer motes, autumn leaves and winter snow drift past. A painted moss carpet grows in the soil.
+- **Time**: growth is saved at once, then played as a time-lapse: suns cross the sky, shoots extend, maples turn and drop their leaves, snow settles. Tap or Skip ends it; reduced motion never starts it.
 - **Restraint**: ambient motion renders at about 30 fps, pauses whenever the Studio is hidden, and is off under reduced-motion or via Settings → Living motion. The shadow map only redraws when the tree or pot changes.
 
 ## Save data
@@ -66,6 +68,7 @@ Saves live on this device only (localStorage + IndexedDB):
 ## Performance notes
 
 - Growth simulation runs in a Web Worker, so advancing a year never freezes the UI. If workers are unavailable it falls back to the main thread.
+- Works offline after the first visit (`src/pwa/sw.js`, written into the build with its file list by `vite.config.ts`).
 - The bark mesher writes into typed arrays. Edits are coalesced to one rebuild per frame, and bark uses coarser tessellation while a handle is being dragged.
 - Pixel ratio is capped at 2 and drops automatically on devices that can't keep up.
 

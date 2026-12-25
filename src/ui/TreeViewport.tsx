@@ -1,6 +1,6 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { advanceOnboarding, beginDrag, commitFrom, previewWork, selectBranch, setCutT } from '../app/actions';
-import { onFx, view } from '../app/bus';
+import { clock, onFx, view } from '../app/bus';
 import { getState, useStore } from '../app/store';
 import { sound } from '../audio/sound';
 import type { Workpiece } from '../game/model';
@@ -8,7 +8,7 @@ import { type Scenery, SEASON_SCENERY, parallax, sceneryLayers } from '../render
 import { Stage } from '../render/stage';
 import { bezierPoint, computeLayout, type TreeLayout } from '../tree/layout';
 import { MIN_SHORTEN_T, aimTip, curveTo, holdFraction, lerpShape, normaliseCutT, previewPrune, releaseShape } from '../tree/ops';
-import { seasonOf } from '../tree/species';
+import { type Season, seasonOf } from '../tree/species';
 import type { BranchId } from '../tree/types';
 import type { V3 } from '../tree/vec';
 import { IconShears } from './icons';
@@ -76,8 +76,11 @@ export function TreeViewport(props: ViewportProps) {
           if (host.dataset.treeBottom !== bottom) host.dataset.treeBottom = bottom;
         })
       : () => {};
+    const live = interactiveRef.current;
+    if (live) stage.onLapse = (day) => clock.set(day);
     return () => {
       offFrame();
+      if (live) clock.set(null);
       onStage?.(null);
       stage.dispose();
       stageRef.current = null;
@@ -133,6 +136,9 @@ export function TreeViewport(props: ViewportProps) {
         if (!stage) return;
         if (e.type === 'cut') stage.playCut(e.before, e.preview);
         else if (e.type === 'pulse') stage.pulse(e.id);
+        else if (e.type === 'grow') {
+          if (interactiveRef.current) stage.playGrowth(e.before, e.days);
+        } else if (e.type === 'skipGrowth') stage.finishLapse();
         else if (e.type === 'resetCamera') stage.frameTree(false);
         else if (e.type === 'frame') {
           // The new tree's scene arrives in the next render; frame once it has.
@@ -225,7 +231,10 @@ export function TreeViewport(props: ViewportProps) {
       pts.delete(e.pointerId);
       if (!pt || !stage) return;
       const now = performance.now();
-      if (mode === 'tap' && now - pt.t < 600 && interactive) {
+      if (mode === 'tap' && now - pt.t < 600 && interactive && stage.lapsing) {
+        // A tap while time is passing jumps to the end of it.
+        stage.finishLapse();
+      } else if (mode === 'tap' && now - pt.t < 600 && interactive) {
         const hit = stage.pick(pt.sx, pt.sy, e.pointerType === 'touch' ? 26 : 12);
         if (hit) selectBranch(hit.branchId, hit.t);
         else {
@@ -271,7 +280,7 @@ export function TreeViewport(props: ViewportProps) {
     };
   }, [interactive]);
 
-  const season = seasonOf(work.tree.day);
+  const season = useShownSeason(interactive, work.tree.day);
   const scenery = props.scenery ?? SEASON_SCENERY[season];
   return (
     <div ref={hostRef} className={`viewport season-${season}${silhouette ? ' silhouette' : ''}`} data-testid="viewport">
@@ -529,12 +538,36 @@ function Handles({ stageRef, layoutRef, work, selected, tool, cutT }: HandleProp
 
 // ---------------------------------------------------------------- backdrop
 
-/** Ink-wash landscape behind the canvas; layers drift with the camera for depth. */
+/** The season on show: the tree's own, or the one a time-lapse is passing through. */
+function useShownSeason(live: boolean, day: number): Season {
+  const passing = useSyncExternalStore(clock.onChange, () => (clock.day === null ? null : seasonOf(clock.day)));
+  return live && passing ? passing : seasonOf(day);
+}
+
+const DISSOLVE_MS = 1100;
+
+/** Ink-wash landscape behind the canvas. A new season dissolves in over the old one. */
 function Backdrop({ scenery, stageRef }: { scenery: Scenery; stageRef: React.RefObject<Stage | null> }) {
-  const layers = useMemo(() => sceneryLayers(scenery), [scenery]);
+  const [stack, setStack] = useState<Scenery[]>([scenery]);
+  if (stack[stack.length - 1] !== scenery) setStack([...stack.filter((s) => s !== scenery).slice(-1), scenery]);
   useEffect(() => {
     stageRef.current?.setFloorColor(scenery.floor);
+    const t = window.setTimeout(() => setStack([scenery]), DISSOLVE_MS + 100);
+    return () => window.clearTimeout(t);
   }, [scenery, stageRef]);
+  return (
+    <>
+      {stack.map((s) => (
+        <Landscape key={s.id} scenery={s} stageRef={stageRef} />
+      ))}
+      <div className="backdrop night" aria-hidden />
+    </>
+  );
+}
+
+/** One painted scene; its layers drift with the camera for depth. */
+function Landscape({ scenery, stageRef }: { scenery: Scenery; stageRef: React.RefObject<Stage | null> }) {
+  const layers = useMemo(() => sceneryLayers(scenery), [scenery]);
   const refs = useRef<(HTMLDivElement | null)[]>([]);
   useEffect(() => {
     const stage = stageRef.current;
@@ -560,7 +593,7 @@ function Backdrop({ scenery, stageRef }: { scenery: Scenery; stageRef: React.Ref
           ref={(el) => {
             refs.current[i] = el;
           }}
-          className="backdrop-layer"
+          className={`backdrop-layer${l.sun ? ' sun' : ''}`}
           // Generated locally from constant palettes – no user content.
           dangerouslySetInnerHTML={{ __html: l.svg }}
         />

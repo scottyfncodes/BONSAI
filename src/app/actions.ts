@@ -20,6 +20,7 @@ import {
   saveThumb,
   saveTree,
 } from '../persist/save';
+import { lapseSeconds } from '../render/sky';
 import type { SceneInput } from '../render/stage';
 import type { SaplingPreset } from '../tree/generate';
 import { createHistory, push, redo as redoH, replace, undo as undoH } from '../tree/history';
@@ -36,7 +37,7 @@ import {
 import { rotateAxis } from '../tree/vec';
 import { mulberry32 } from '../tree/rng';
 import type { BranchId, Care, SpeciesId } from '../tree/types';
-import { emitFx, view } from './bus';
+import { clock, emitFx, view } from './bus';
 import { runGrowth } from './growthClient';
 import { type Route, type Sheet, type StudioState, type ToolId, getState, setState } from './store';
 
@@ -617,7 +618,6 @@ export async function grow(days: number): Promise<void> {
   if (!st || !r || !id || st.growing) return;
   const work = st.history.present;
   setStudio({ growing: true });
-  sound.growth();
   let result: Awaited<ReturnType<typeof runGrowth>>;
   try {
     result = await runGrowth(work.tree, days, r.care);
@@ -634,6 +634,10 @@ export async function grow(days: number): Promise<void> {
     return;
   }
   const { tree, report } = result;
+  // The grown tree is saved at once; the time-lapse only shows how it got there.
+  clock.start(work.tree.day, tree.day);
+  emitFx({ type: 'grow', before: work.tree, days });
+  sound.passage(clock.day === null ? 0.9 : lapseSeconds(days), work.tree.day, tree.day);
   commit({ ...work, tree }, { lastReport: report, growing: false, selected: tree.branches[now.selected ?? ''] ? now.selected : null });
   const bits: string[] = [];
   if (report.newShoots.length) bits.push(`${report.newShoots.length} new shoot${report.newShoots.length > 1 ? 's' : ''}`);
@@ -642,6 +646,8 @@ export async function grow(days: number): Promise<void> {
   if (report.wireBiting.length) bits.push(`wire biting on ${report.wireBiting.length}`);
   if (report.dieback.length) bits.push(`${report.dieback.length} shaded twig${report.dieback.length > 1 ? 's' : ''} thinning`);
   const summary = bits.length ? bits.join(' · ') : 'The tree rests.';
+  await clock.idle();
+  sound.endPassage();
   toast(summary, report.wireBiting.length ? 'warn' : 'info');
   announce(`${days} days passed. ${summary}`);
 }
@@ -752,7 +758,7 @@ export function startChallenge(challengeId: string, variantId: string): void {
     species: v.species,
     preset: v.preset,
     seed: v.seed,
-    name: `${def.title} · ${v.name}`,
+    name: v.name,
     challenge: { challengeId, variantId, startedAt: Date.now(), submitted: null },
   });
   if (v.startDay !== undefined) r.work = { ...r.work, tree: { ...r.work.tree, day: v.startDay } };

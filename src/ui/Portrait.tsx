@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { closePortrait, hasUnlock, toast } from '../app/actions';
 import { getState, setState, useStore } from '../app/store';
 import { sound } from '../audio/sound';
@@ -21,10 +21,24 @@ export function PortraitMode() {
   const onStage = useCallback((s: Stage | null) => {
     stageRef.current = s;
   }, []);
+  // Compose the tree in the space above its caption, whatever the screen.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const fit = () => {
+      const caption = root.querySelector<HTMLElement>('.portrait-caption');
+      if (caption) stageRef.current?.setOpenWindow(root.clientHeight * 0.09, caption.offsetTop - 10);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(root);
+    return () => ro.disconnect();
+  }, [id]);
   if (!id || !r) return null;
   const background = BACKGROUNDS.find((b) => b.id === bg) ?? BACKGROUNDS[0]!;
   const sp = SPECIES[r.species];
-  const lines = [`${sp.name} · ${STYLE_LABELS[styleOf(r)]}`, `${ageYears(r)} years · ${calendarLabel(r.work.tree)}`];
+  const lines = [`${sp.name} · ${STYLE_LABELS[styleOf(r)]}`, `${ageYears(r)} years · ${calendarLabel(r.work.tree.day)}`];
 
   const capture = async () => {
     const stage = stageRef.current;
@@ -32,7 +46,7 @@ export function PortraitMode() {
     setBusy(true);
     sound.unlock();
     try {
-      const blob = await stage.capture({ width: 1200, height: 1500, background, caption: { title: r.name, lines } });
+      const blob = await stage.capture({ width: 1200, height: 1500, background, caption: { title: r.name, lines }, framing: { center: 0.42, fill: 0.62 } });
       if (!blob) throw new Error('capture failed');
       setLast(blob);
       sound.snip(0.1);
@@ -59,7 +73,7 @@ export function PortraitMode() {
   };
 
   return (
-    <div className="portrait" role="dialog" aria-modal="true" aria-label={`Portrait of ${r.name}`} data-testid="portrait">
+    <div className="portrait" ref={rootRef} role="dialog" aria-modal="true" aria-label={`Portrait of ${r.name}`} data-testid="portrait">
       <TreeViewport work={r.work} interactive={false} turntable={turntable} scenery={background.scenery} onStage={onStage} framing={{ center: 0.4, fill: 0.56 }}>
         <div className="portrait-caption" style={{ color: background.ink }}>
           <h2>{r.name}</h2>

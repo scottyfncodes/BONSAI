@@ -112,6 +112,8 @@ export interface SceneryLayer {
   /** Parallax depth: 0 = fixed sky, 1 = nearest ridge. */
   depth: number;
   svg: string;
+  /** The sun's own layer: it crosses the sky when time passes. */
+  sun?: boolean;
 }
 
 /** A soft ridgeline across the full width, from layered sines + seeded peaks. */
@@ -133,25 +135,33 @@ const svgOpen = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"
 
 export function sceneryLayers(sc: Scenery): SceneryLayer[] {
   const layers: SceneryLayer[] = [];
+  // Two sceneries share the page while one season dissolves into the next: keep gradient ids apart.
+  const uid = (name: string) => `${sc.id}-${name}`;
   const [top, mid, bottom] = sc.sky;
-  let sky = `${svgOpen}<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${top}"/><stop offset="0.55" stop-color="${mid}"/><stop offset="1" stop-color="${bottom}"/></linearGradient>`;
-  if (sc.sun) {
-    sky += `<radialGradient id="glow"><stop offset="0" stop-color="${sc.sun.glow}" stop-opacity="0.55"/><stop offset="1" stop-color="${sc.sun.glow}" stop-opacity="0"/></radialGradient>`;
-  }
-  sky += `</defs><rect width="${W}" height="${H}" fill="url(#sky)"/>`;
+  layers.push({
+    depth: 0,
+    svg:
+      `${svgOpen}<defs><linearGradient id="${uid('sky')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${top}"/><stop offset="0.55" stop-color="${mid}"/><stop offset="1" stop-color="${bottom}"/></linearGradient></defs>` +
+      `<rect width="${W}" height="${H}" fill="url(#${uid('sky')})"/></svg>`,
+  });
   if (sc.sun) {
     const cx = sc.sun.x * W;
     const cy = sc.sun.y * H;
-    sky += `<circle cx="${cx}" cy="${cy}" r="${sc.sun.r * 3.2}" fill="url(#glow)"/>`;
-    sky += `<circle cx="${cx}" cy="${cy}" r="${sc.sun.r}" fill="${sc.sun.color}" opacity="0.92"/>`;
+    layers.push({
+      depth: 0,
+      sun: true,
+      svg:
+        `${svgOpen}<defs><radialGradient id="${uid('glow')}"><stop offset="0" stop-color="${sc.sun.glow}" stop-opacity="0.55"/><stop offset="1" stop-color="${sc.sun.glow}" stop-opacity="0"/></radialGradient></defs>` +
+        `<circle cx="${cx}" cy="${cy}" r="${sc.sun.r * 3.2}" fill="url(#${uid('glow')})"/>` +
+        `<circle cx="${cx}" cy="${cy}" r="${sc.sun.r}" fill="${sc.sun.color}" opacity="0.92"/></svg>`,
+    });
   }
-  layers.push({ depth: 0, svg: `${sky}</svg>` });
 
   // Ridges: each fades from ink at the crest into mist below, like wet ink.
   sc.ridges.forEach(([color, opacity], i) => {
     const baseY = H * (0.5 + i * 0.07);
     const amp = 150 - i * 30;
-    const id = `r${i}`;
+    const id = uid(`r${i}`);
     const svg =
       `${svgOpen}<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">` +
       `<stop offset="${(0.3 + i * 0.03).toFixed(2)}" stop-color="${color}" stop-opacity="${opacity}"/>` +
@@ -176,9 +186,9 @@ export function sceneryLayers(sc: Scenery): SceneryLayer[] {
   layers.push({
     depth: 0,
     svg:
-      `${svgOpen}<defs><linearGradient id="m" x1="0" y1="0" x2="0" y2="1"><stop offset="0.55" stop-color="${sc.mist}" stop-opacity="0"/>` +
+      `${svgOpen}<defs><linearGradient id="${uid('m')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0.55" stop-color="${sc.mist}" stop-opacity="0"/>` +
       `<stop offset="0.78" stop-color="${sc.mist}" stop-opacity="0.85"/><stop offset="1" stop-color="${sc.floor}" stop-opacity="1"/></linearGradient></defs>` +
-      `<rect width="${W}" height="${H}" fill="url(#m)"/></svg>`,
+      `<rect width="${W}" height="${H}" fill="url(#${uid('m')})"/></svg>`,
   });
   return layers;
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   cutSelected,
   emitResetCamera,
@@ -14,14 +14,14 @@ import {
   undo,
   updateSettings,
 } from '../app/actions';
-import { emitFx, view } from '../app/bus';
+import { clock, emitFx, view } from '../app/bus';
 import { type StudioState, activeRecord, getState, useStore } from '../app/store';
 import { sound } from '../audio/sound';
 import { challengeDef, evaluateChallenge, movesUsed, variantDef } from '../game/challenges';
 import { type TreeRecord, ageYears, calendarLabel } from '../game/model';
 import type { Stage } from '../render/stage';
 import { SEASON_SCENERY } from '../render/scenery';
-import { SPECIES, seasonOf } from '../tree/species';
+import { SPECIES, type Season, seasonOf } from '../tree/species';
 import { IconChevronDown, IconCircleCheck, IconCircleX, IconMuted, IconRecenter, IconRedo, IconSound, IconStar, IconUndo } from './icons';
 import { GrowPanel, MetricBar, PotPanel, PrunePanel, ShapePanel, SurfacePanel, ToolDock, ViewPanel, WirePanel } from './Panels';
 import { TreeViewport } from './TreeViewport';
@@ -36,10 +36,12 @@ export function Studio() {
   }, []);
 
   const rootRef = useRef<HTMLDivElement>(null);
+  // Seasons passing get the whole screen; a week or a month plays above the open panel.
+  const cinema = useSyncExternalStore(clock.onChange, () => clock.day !== null && clock.to - clock.from >= 90);
 
   useStudioKeys();
   useThumbnails(stageRef, record?.id ?? null, st);
-  useOpenWindow(rootRef, stageRef, st?.tool ?? null);
+  useOpenWindow(rootRef, stageRef, st?.tool ?? null, cinema);
 
   if (!st || !record) {
     return (
@@ -53,7 +55,7 @@ export function Studio() {
   }
   const work = st.history.present;
   return (
-    <div className="studio" ref={rootRef}>
+    <div className={`studio${cinema ? ' cinema' : ''}`} ref={rootRef}>
       <TreeViewport
         work={work}
         interactive
@@ -68,14 +70,9 @@ export function Studio() {
       />
       <StudioHeader record={record} st={st} />
       {record.challenge ? <ChallengeHud record={record} st={st} /> : <Coach st={st} />}
-      <div className="studio-bottom">
+      {cinema && <Passing />}
+      <div className="studio-bottom" inert={cinema}>
         <div className="edit-row">
-          <button className="icon-btn" onClick={undo} disabled={!st.history.past.length || st.dragging} aria-label="Undo" data-testid="undo">
-            <IconUndo />
-          </button>
-          <button className="icon-btn" onClick={redo} disabled={!st.history.future.length || st.dragging} aria-label="Redo" data-testid="redo">
-            <IconRedo />
-          </button>
           <span className="spacer" />
           <button className="icon-btn" onClick={emitResetCamera} aria-label="Reset camera">
             <IconRecenter />
@@ -105,11 +102,17 @@ function StudioHeader({ record, st }: { record: TreeRecord; st: StudioState }) {
           {record.name} <IconChevronDown style={{ width: 16, height: 16, verticalAlign: 'middle', opacity: 0.5 }} />
         </h1>
         <span className="meta">
-          {sp.name.split(' ').pop()} · {ageYears(record)} yrs · {calendarLabel(st.history.present.tree)}
+          {sp.name.split(' ').pop()} · {ageYears(record)} yrs · <Calendar day={st.history.present.tree.day} />
         </span>
       </button>
+      <SaveBadge status={saveStatus} />
       <div className="top-actions">
-        <SaveBadge status={saveStatus} />
+        <button className="icon-btn" onClick={undo} disabled={!st.history.past.length || st.dragging} aria-label="Undo" data-testid="undo">
+          <IconUndo />
+        </button>
+        <button className="icon-btn" onClick={redo} disabled={!st.history.future.length || st.dragging} aria-label="Redo" data-testid="redo">
+          <IconRedo />
+        </button>
         <button
           className="icon-btn"
           onClick={() => {
@@ -123,6 +126,47 @@ function StudioHeader({ record, st }: { record: TreeRecord; st: StudioState }) {
         </button>
       </div>
     </header>
+  );
+}
+
+/** The tree's date, turning over live while time passes. */
+function Calendar({ day }: { day: number }) {
+  return <>{useSyncExternalStore(clock.onChange, () => calendarLabel(clock.day ?? day))}</>;
+}
+
+const SEASON_KANJI: Record<Season, string> = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
+
+/** Season title over the time-lapse, with a hairline showing how far along it is. */
+function Passing() {
+  const label = useSyncExternalStore(clock.onChange, () => calendarLabel(clock.day ?? clock.to));
+  const season = useSyncExternalStore(clock.onChange, () => seasonOf(clock.day ?? clock.to));
+  const lineRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const draw = () => {
+      if (lineRef.current && clock.day !== null) lineRef.current.style.transform = `scaleX(${(clock.day - clock.from) / Math.max(1, clock.to - clock.from)})`;
+    };
+    draw();
+    return clock.onChange(draw);
+  }, []);
+  const [name, year] = label.split(' · ');
+  return (
+    <div className={`passing ${season}`} data-testid="passing">
+      <div className="passing-season" key={season}>
+        <span className="passing-kanji" aria-hidden>
+          {SEASON_KANJI[season]}
+        </span>
+        <span>
+          <strong>{name}</strong>
+          <small>{year}</small>
+        </span>
+      </div>
+      <button className="btn small" onClick={() => emitFx({ type: 'skipGrowth' })}>
+        Skip
+      </button>
+      <span className="passing-line">
+        <i ref={lineRef} />
+      </span>
+    </div>
   );
 }
 
@@ -244,14 +288,17 @@ function Coach({ st }: { st: StudioState }) {
   const step = useStore((s) => s.profile.onboarding);
   if (step >= 99) return null;
   let text: string;
-  if (step === 0) text = st.selected ? 'Tap Cut to prune it. Undo is always one tap away.' : 'Drag to turn the tree. Tap a branch to choose it.';
-  else if (step === 1) text = st.selected ? 'Tap Cut to prune it. Undo is always one tap away.' : 'Tap a branch, then tap Cut.';
-  else text = 'Now turn the tree and look at the new silhouette.';
+  if (step <= 1 && st.selected) text = 'Tap Cut. You can always undo.';
+  else if (step === 0) text = 'Drag to turn. Tap a branch.';
+  else if (step === 1) text = 'Tap a branch, then Cut.';
+  else text = 'Now turn it. See the new outline.';
   if (st.tool !== 'prune') return null;
   return (
     <div className="coach" role="status" data-testid="coach">
       <span>{text}</span>
-      <button onClick={skipOnboarding}>Skip tips</button>
+      <button onClick={skipOnboarding} aria-label="Skip tips">
+        Skip
+      </button>
     </div>
   );
 }
@@ -266,9 +313,9 @@ function Coach({ st }: { st: StudioState }) {
  * each tool is kept, so choosing a branch never moves the tree under a finger.
  */
 /** Room a tool's panel takes once a branch is chosen (panel + dock), so the first tap doesn't move the tree either. */
-const SELECTED_PANEL_FLOOR: Record<string, number> = { prune: 254, shape: 318, wire: 234 };
+const SELECTED_PANEL_FLOOR: Record<string, number> = { prune: 148, shape: 198, wire: 164 };
 
-function useOpenWindow(rootRef: React.RefObject<HTMLDivElement | null>, stageRef: React.RefObject<Stage | null>, tool: string | null) {
+function useOpenWindow(rootRef: React.RefObject<HTMLDivElement | null>, stageRef: React.RefObject<Stage | null>, tool: string | null, cinema: boolean) {
   const tallest = useRef<{ size: string; byTool: Record<string, number> }>({ size: '', byTool: {} });
   const measure = useCallback(() => {
     const root = rootRef.current;
@@ -279,21 +326,26 @@ function useOpenWindow(rootRef: React.RefObject<HTMLDivElement | null>, stageRef
     // The challenge bar and the coach tip sit under the header.
     const banner = root.querySelector<HTMLElement>('.hud, .coach');
     const head = banner ? banner.offsetTop + banner.offsetHeight : top.offsetHeight;
-    // On short landscape screens the panel and dock sit beside the tree, not under it.
+    // On short landscape screens the panel, dock and season title sit beside the tree, not under it.
     if (matchMedia('(orientation: landscape) and (max-height: 500px)').matches) {
-      stage.setOpenWindow(head + 8, root.clientHeight - 10);
+      stage.setOpenWindow(head + 8, root.clientHeight - (cinema ? 18 : 10));
+      return;
+    }
+    if (cinema) {
+      stage.setOpenWindow(head + 4, root.clientHeight - 108);
       return;
     }
     const size = `${root.clientWidth}x${root.clientHeight}`;
     if (tallest.current.size !== size) tallest.current = { size, byTool: {} };
-    // Everything below the undo row: the panel and the tool dock.
+    // Everything below the reset button: the panel and the tool dock.
     const row = bottom.querySelector<HTMLElement>('.edit-row');
     const covered = bottom.offsetHeight - (row ? row.offsetTop + row.offsetHeight : 0);
+    document.documentElement.style.setProperty('--panel-top', `${Math.round(window.innerHeight - root.getBoundingClientRect().bottom + covered)}px`);
     const reserve = Math.max(covered, tallest.current.byTool[tool] ?? 0, SELECTED_PANEL_FLOOR[tool] ?? 0);
     tallest.current.byTool[tool] = reserve;
-    // The undo row's buttons sit at the edges; the stand may slip between them.
+    // The reset button sits in the corner; the stand may slip beside it.
     stage.setOpenWindow(head + 8, root.clientHeight - reserve - 6);
-  }, [rootRef, stageRef, tool]);
+  }, [rootRef, stageRef, tool, cinema]);
 
   // After every render: a branch was chosen, the coach tip left, a challenge began.
   useLayoutEffect(measure);
@@ -393,18 +445,28 @@ function useThumbnails(stageRef: React.RefObject<Stage | null>, id: string | nul
   const dragging = st?.dragging;
   useEffect(() => {
     if (!id || !work || silhouette || dragging) return;
-    const t = window.setTimeout(() => {
+    let live = true;
+    const shoot = () => {
       const stage = stageRef.current;
-      if (!stage || getState().activeId !== id || getState().studio?.dragging) return;
+      if (!live || !stage || getState().activeId !== id || getState().studio?.dragging) return;
       const tree = getState().studio?.history.present.tree;
       if (!tree) return;
+      if (stage.lapsing) {
+        // Photograph the tree it grew into, not a moment on the way.
+        void stage.settled().then(shoot);
+        return;
+      }
       stage
         .thumbnail(SEASON_SCENERY[seasonOf(tree.day)])
         .then((url) => storeThumbnail(id, url))
         .catch(() => {
           /* thumbnails are best-effort */
         });
-    }, 1800);
-    return () => window.clearTimeout(t);
+    };
+    const t = window.setTimeout(shoot, 1800);
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
   }, [stageRef, id, work, silhouette, dragging]);
 }
