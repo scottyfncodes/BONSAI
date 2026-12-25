@@ -200,7 +200,6 @@ export function parallax(depth: number, yaw: number): number {
 
 /** Paint the scenery onto a 2D canvas (used for portrait export). */
 export async function paintScenery(g: CanvasRenderingContext2D, sc: Scenery, width: number, height: number, yaw: number): Promise<void> {
-  const layers = sceneryLayers(sc);
   // Mimic preserveAspectRatio="xMidYMid slice".
   const scale = Math.max(width / W, height / H);
   const dw = W * scale;
@@ -208,16 +207,75 @@ export async function paintScenery(g: CanvasRenderingContext2D, sc: Scenery, wid
   const ox = (width - dw) / 2;
   const oy = (height - dh) / 2;
   const pxPerCss = width / 390;
-  for (const layer of layers) {
-    const svg = layer.svg.replace('width="100%" height="100%"', `width="${W}" height="${H}"`);
-    const img = new Image();
-    img.decoding = 'async';
-    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-    try {
-      await img.decode();
-      g.drawImage(img, ox + parallax(layer.depth, yaw) * pxPerCss, oy, dw, dh);
-    } catch {
-      /* a layer that fails to decode is simply skipped */
-    }
+  for (const layer of sceneryLayers(sc)) {
+    const img = await layerImage(layer);
+    if (img) g.drawImage(img, ox + parallax(layer.depth, yaw) * pxPerCss, oy, dw, dh);
   }
+}
+
+/** Null if a layer fails to decode: it is simply skipped. */
+async function layerImage(layer: SceneryLayer): Promise<HTMLImageElement | null> {
+  const svg = layer.svg.replace('width="100%" height="100%"', `width="${W}" height="${H}"`);
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  try {
+    await img.decode();
+    return img;
+  } catch {
+    return null;
+  }
+}
+
+/** A scenery painted once at film size, in the pieces that move apart. */
+export interface PaintedScenery {
+  sky: HTMLCanvasElement;
+  /** Draw the sun, moved from its resting place by a share of the frame. */
+  sun: ((g: CanvasRenderingContext2D, dx: number, dy: number) => void) | null;
+  /** Ridges, birds and mist, wider than the frame by `margin` on either side. */
+  land: HTMLCanvasElement;
+  margin: number;
+}
+
+/** The sun's disc and glow, free to cross the whole sky without meeting the edge of a picture. */
+function paintedSun(sun: NonNullable<Scenery['sun']>, width: number, height: number): PaintedScenery['sun'] {
+  const scale = Math.max(width / W, height / H);
+  const r = sun.r * scale;
+  return (g, dx, dy) => {
+    const x = width / 2 + (sun.x - 0.5) * W * scale + dx * width;
+    const y = height / 2 + (sun.y - 0.5) * H * scale + dy * height;
+    const alpha = g.globalAlpha;
+    const glow = g.createRadialGradient(x, y, 0, x, y, r * 3.2);
+    glow.addColorStop(0, `${sun.glow}8c`);
+    glow.addColorStop(1, `${sun.glow}00`);
+    g.fillStyle = glow;
+    g.fillRect(x - r * 3.2, y - r * 3.2, r * 6.4, r * 6.4);
+    g.globalAlpha = alpha * 0.92;
+    g.fillStyle = sun.color;
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+    g.globalAlpha = alpha;
+  };
+}
+
+export async function paintedLayers(sc: Scenery, width: number, height: number): Promise<PaintedScenery> {
+  const margin = Math.round(width * 0.08);
+  const sheet = (w: number) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = height;
+    return c;
+  };
+  const out: PaintedScenery = { sky: sheet(width), sun: sc.sun && paintedSun(sc.sun, width, height), land: sheet(width + margin * 2), margin };
+  const layers = sceneryLayers(sc);
+  for (const [i, layer] of layers.entries()) {
+    if (layer.sun) continue;
+    const img = await layerImage(layer);
+    if (!img) continue;
+    const target = i === 0 ? out.sky : out.land;
+    const scale = Math.max(target.width / W, height / H);
+    target.getContext('2d')!.drawImage(img, (target.width - W * scale) / 2, (height - H * scale) / 2, W * scale, H * scale);
+  }
+  return out;
 }

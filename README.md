@@ -71,6 +71,16 @@ One tree per collection lives on the real calendar (`src/game/almanac.ts`).
 - It catches up whenever it is opened, and the time away plays as a time-lapse. Real time can't be undone or hurried.
 - It can't die, wire comes off by itself once a branch has set, and nothing ever asks the player to come back.
 
+## Life films
+
+Every cut, bend and season is recorded (`src/app/recorder.ts`), and undone work is forgotten.
+
+- `src/game/film.ts` edits the moments into a film of at most fifteen seconds, from the sapling to today. A tree keeps up to 48 moments; the least telling go first.
+- Trees from before films existed open on their sapling, grown again from the seed.
+- `src/render/reel.ts` draws the film onto one canvas for both watching and saving, so the video is exactly what was on screen.
+- Videos are H.264 MP4, 9:16, silent, encoded on the device with WebCodecs and written by `src/render/mp4.ts`. Nothing is uploaded. Where WebCodecs is missing, films can still be watched.
+- Moments live in IndexedDB beside portraits. Neither is part of the backup file.
+
 ## Save data
 
 Saves live on this device only (localStorage + IndexedDB):

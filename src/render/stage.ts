@@ -327,6 +327,8 @@ export class Stage {
     if (p) this.finishLapse();
     else {
       this.last = performance.now();
+      // Snow is shared by every stage: another one may have left it at a different season.
+      if (this.input) this.applySeason();
       this.invalidate();
     }
   }
@@ -579,6 +581,70 @@ export class Stage {
       this.rig.apply();
     }
     this.invalidate();
+  }
+
+  // ---------------------------------------------------------------- life film
+
+  /** Hand this stage over to a FilmReel: nothing is drawn until it asks. */
+  beginFilm(framing: { center: number; fill: number }): void {
+    this.paused = true;
+    this.dpr = 1;
+    this.renderer.setPixelRatio(1);
+    this.rig.framing = framing;
+    this.baseFraming = framing;
+    this.resize();
+  }
+
+  rewindFilm(): void {
+    this.lapse = null;
+    // Let anything still falling finish at once.
+    this.effects = this.effects.filter((e) => e.update(10));
+  }
+
+  /** How far the camera stands from this tree at rest. */
+  filmDistance(work: { tree: TreeState; pot: PotStyle; surface: SurfaceStyle }): number {
+    this.input = { ...work, layout: computeLayout(work.tree) };
+    this.computeHome();
+    return this.rig.home.distance;
+  }
+
+  filmCut(work: { tree: TreeState; pot: PotStyle; surface: SurfaceStyle }, cut: PrunePreview): void {
+    this.playCut({ ...work, layout: computeLayout(work.tree) }, cut);
+  }
+
+  /** Draw one frame of a life film, `dt` seconds after the last. */
+  filmFrame(
+    f: { tree: TreeState; grown: TreeState; pot: PotStyle; surface: SurfaceStyle; suns: number },
+    look: { turn: number; dt: number; floor: string; reach: number },
+  ): { canvas: HTMLCanvasElement; yaw: number } {
+    const { dt } = look;
+    const first = !this.lapse;
+    const layout = this.lapse?.frame === f.tree ? this.lapse.layout : computeLayout(f.tree);
+    const changed = this.lapse?.frame !== f.tree;
+    this.input = { tree: f.grown, layout, pot: f.pot, surface: f.surface };
+    this.lapse = { before: f.tree, after: this.input, t: 0, seconds: 1, suns: 0, frame: f.tree, layout, sinceBuild: 0, buildMs: 0 };
+    this.applySky(skyAt(f.suns));
+    this.floorColor.set(look.floor).multiplyScalar(0.97);
+    this.floorMat.color.lerp(this.floorColor, first ? 1 : 1 - Math.exp(-dt * 6));
+    this.syncPot();
+    if (changed) this.rebuildTree();
+    this.ambient = true;
+    this.syncParticles();
+    windTime.value += dt;
+    this.particles?.update(dt);
+    this.effects = this.effects.filter((e) => e.update(dt));
+    // Stand back far enough for what the tree will become, so its growth is seen as growth.
+    this.computeHome();
+    const { home, pose } = this.rig;
+    const distance = lerp(home.distance, look.reach, 0.55);
+    const k = first ? 1 : 1 - Math.exp(-dt * 2.4);
+    pose.yaw = home.yaw - look.turn;
+    pose.pitch = home.pitch;
+    pose.distance += (distance - pose.distance) * k;
+    pose.target = [0, pose.target[1] + (home.target[1] - pose.target[1]) * k, 0];
+    this.rig.apply();
+    this.renderer.render(this.scene, this.rig.camera);
+    return { canvas: this.renderer.domElement, yaw: pose.yaw };
   }
 
   private rebuildTree(): void {
@@ -1217,10 +1283,10 @@ export class Stage {
 }
 
 /** Paint the vermilion 盆栽 hanko seal onto a 2D canvas. */
-function drawSeal(g: CanvasRenderingContext2D, x: number, y: number, size: number): void {
+export function drawSeal(g: CanvasRenderingContext2D, x: number, y: number, size: number, alpha = 1): void {
   const r = size * 0.13;
   g.save();
-  g.globalAlpha = 0.92;
+  g.globalAlpha = 0.92 * alpha;
   g.fillStyle = '#c2412a';
   g.beginPath();
   g.roundRect(x, y, size, size, r);

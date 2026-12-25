@@ -22,7 +22,7 @@ import { challengeDef, evaluateChallenge, movesUsed, restLeft, variantDef } from
 import { type TreeRecord, ageYears, whenLabel } from '../game/model';
 import type { Stage } from '../render/stage';
 import { SEASON_SCENERY } from '../render/scenery';
-import { SPECIES, type Season, seasonOf } from '../tree/species';
+import { SEASON_KANJI, SPECIES, seasonOf } from '../tree/species';
 import { JudgeCards } from './Judges';
 import { IconChevronDown, IconCircleCheck, IconCircleX, IconMuted, IconRecenter, IconRedo, IconSound, IconUndo } from './icons';
 import { GrowPanel, HeirloomPanel, PotPanel, PrunePanel, ShapePanel, SurfacePanel, ToolDock, ViewPanel, WirePanel } from './Panels';
@@ -31,7 +31,7 @@ import { TreeViewport } from './TreeViewport';
 export function Studio() {
   const st = useStore((s) => s.studio);
   const record = useStore(activeRecord);
-  const visible = useStore((s) => s.route === 'studio' && !s.portraitId);
+  const visible = useStore((s) => s.route === 'studio' && !s.portraitId && !s.filmId);
   const stageRef = useRef<Stage | null>(null);
   const onStage = useCallback((s: Stage | null) => {
     stageRef.current = s;
@@ -150,7 +150,6 @@ function Calendar({ record, day }: { record: TreeRecord; day: number }) {
   return <>{useSyncExternalStore(clock.onChange, () => whenLabel(record, clock.day ?? day, true))}</>;
 }
 
-const SEASON_KANJI: Record<Season, string> = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
 
 /** Season title over the time-lapse, with a hairline showing how far along it is. */
 function Passing({ record }: { record: TreeRecord }) {
@@ -371,7 +370,7 @@ function useStudioKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = getState();
-      if (s.route !== 'studio' || s.sheet || s.portraitId || !s.studio) return;
+      if (s.route !== 'studio' || s.sheet || s.portraitId || s.filmId || !s.studio) return;
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       const mod = e.metaKey || e.ctrlKey;

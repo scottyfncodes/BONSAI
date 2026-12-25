@@ -184,6 +184,19 @@ export const IconTrash = (p: P) => (
   </svg>
 );
 
+export const IconFilm = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="3.5" y="5" width="17" height="14" rx="3" />
+    <path d="m10.2 9.2 4.8 2.8-4.8 2.8z" />
+  </svg>
+);
+
+export const IconReplay = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M5 12a7 7 0 1 0 2.2-5.1L5 9M5 4.5V9h4.5" />
+  </svg>
+);
+
 export const IconUp = (p: P) => (
   <svg {...base(p)}>
     <path d="M12 19V5M6.5 10.5 12 5l5.5 5.5" />
