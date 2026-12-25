@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type PotStyle, type SurfaceStyle, potColor, potDims } from '../game/pots';
 import { mulberry32 } from '../tree/rng';
+import { rockPoint } from '../tree/rock';
+import type { Rock } from '../tree/types';
+import { clamp } from '../tree/vec';
 import { type MossPatch, clayMottleTexture, clayTexture, paintedSoilTexture, walnutTexture } from './textures';
 
 /** Height of the soil surface at the rim (the pot body's top cap is just below). */
@@ -40,7 +43,7 @@ function ovalShape(w: number, d: number): THREE.Shape {
  * Pot body: an outer wall shell with a lip, plus feet. Extruded downward from
  * the rim; the soil sits just below the rim at y ≈ 0.
  */
-export function buildPot(pot: PotStyle, surface: SurfaceStyle, seed: number, winter = false): PotBuild {
+export function buildPot(pot: PotStyle, surface: SurfaceStyle, seed: number, winter = false, rock?: Rock): PotBuild {
   const group = new THREE.Group();
   const disposables: { dispose(): void }[] = [];
   const { width, depthZ, height } = potDims(pot);
@@ -195,6 +198,12 @@ export function buildPot(pot: PotStyle, surface: SurfaceStyle, seed: number, win
     group.add(moss);
   }
 
+  if (rock) {
+    const r = buildRock(rock, surface.moss, winter);
+    disposables.push(...r.disposables);
+    group.add(r.mesh);
+  }
+
   // Accent stones.
   const stoneColors = { river: '#7d7a74', slate: '#4a4d52', quartz: '#e8e3d8' };
   for (const s of surface.stones) {
@@ -261,6 +270,66 @@ export function buildPot(pot: PotStyle, surface: SurfaceStyle, seed: number, win
       for (const d of disposables) d.dispose();
     },
   };
+}
+
+/** The boulder of a root-over-rock tree: split stone, mossed where rain can sit. */
+function buildRock(rock: Rock, moss: number, winter: boolean): { mesh: THREE.Mesh; disposables: { dispose(): void }[] } {
+  const AROUND = 56;
+  const UP = 28;
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (let j = 0; j <= UP; j++) for (let i = 0; i < AROUND; i++) pos.push(...rockPoint(rock, ((i + (j % 2) * 0.5) / AROUND) * Math.PI * 2, j / UP));
+  for (let j = 0; j < UP; j++) {
+    for (let i = 0; i < AROUND; i++) {
+      const a = j * AROUND + i;
+      const b = j * AROUND + ((i + 1) % AROUND);
+      const [c, d] = [a + AROUND, b + AROUND];
+      // Rows are offset by half a step, so the diagonals alternate.
+      if (j % 2) idx.push(a, d, b, a, c, d);
+      else idx.push(a, c, b, b, c, d);
+    }
+  }
+  const smooth = new THREE.BufferGeometry();
+  smooth.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  smooth.setIndex(idx);
+  smooth.computeVertexNormals();
+  const geo = smooth.toNonIndexed();
+  smooth.dispose();
+  // Between faceted and smooth: weathered stone still shows where it split.
+  const round = geo.getAttribute('normal').clone();
+  geo.computeVertexNormals();
+  const facet = geo.getAttribute('normal');
+  const v = new THREE.Vector3();
+  for (let i = 0; i < facet.count; i++) {
+    v.fromBufferAttribute(facet, i).multiplyScalar(0.4);
+    v.set(v.x + round.getX(i) * 0.6, v.y + round.getY(i) * 0.6, v.z + round.getZ(i) * 0.6).normalize();
+    facet.setXYZ(i, v.x, v.y, v.z);
+  }
+  const p = geo.getAttribute('position');
+  const n = geo.getAttribute('normal');
+  const rng = mulberry32(rock.seed ^ 0x77);
+  const colors = new Float32Array(p.count * 3);
+  const c = new THREE.Color();
+  const cover = new THREE.Color(winter ? '#eef1ee' : '#5b7533');
+  const dark = new THREE.Color('#4b4845');
+  const f = Array.from({ length: 3 }, () => 4 + rng() * 5);
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+    // Blotched by weather, banded along its bed, damp where it meets the soil.
+    const blot = Math.sin(x * f[0]! + y * 3) * Math.sin(z * f[1]! - y * 4) + 0.5 * Math.sin((x + z) * f[2]! * 2.3 + y * 9);
+    const band = Math.sin(y * 34 + Math.sin(x * 6 + z * 4) * 1.6);
+    c.set('#857e74').lerp(dark, clamp(0.42 + blot * 0.3 + band * 0.16, 0, 1));
+    c.multiplyScalar(0.62 + 0.38 * clamp((y - 0.04) / 0.16, 0, 1));
+    const flat = n.getY(i) - 0.66 + blot * 0.12 + (winter ? 0.12 : (moss - 0.5) * 0.7);
+    if (flat > 0) c.lerp(cover, Math.min(0.92, flat * 4));
+    colors.set([c.r, c.g, c.b], i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return { mesh, disposables: [geo, mat] };
 }
 
 /** Where moss grows: hugging the trunk and pooling toward the rim. */

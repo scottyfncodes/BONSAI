@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { type BranchLayout, type TreeLayout, bezierPoint, bezierTangent, frameAt } from '../tree/layout';
+import { type BranchLayout, type TreeLayout, bezierPoint, bezierTangent, frameAt, isFoot } from '../tree/layout';
 import { rngFor } from '../tree/rng';
+import { rockPoint, rockTop } from '../tree/rock';
 import type { SpeciesDef } from '../tree/species';
-import type { BranchId, TreeState } from '../tree/types';
+import type { BranchId, Rock, TreeState } from '../tree/types';
 import { type Frame, type V3, clamp, dot, smoothstep, transportFrame } from '../tree/vec';
 
 export interface BarkOptions {
@@ -23,10 +24,9 @@ function radialSegments(r: number, q: 'high' | 'low'): number {
   return q === 'low' ? Math.max(4, Math.round(s * 0.65)) : s;
 }
 
-/** Root flare: the base of the trunk spreads into the soil. */
-function flare(isRoot: boolean, s: number): number {
-  if (!isRoot) return 1;
-  return 1 + 0.85 * Math.exp(-Math.max(0, s + 0.05) / 0.09);
+/** Root flare: the base of the trunk spreads into the soil. Once combed out, its roots do the spreading. */
+function flare(s: number, spread: number): number {
+  return 1 + (0.85 - 0.3 * spread) * Math.exp(-Math.max(0, s + 0.05) / 0.09);
 }
 
 /** Append-only Float32/Uint32 buffer – avoids boxing every vertex in a JS array. */
@@ -153,11 +153,12 @@ export function buildBarkGeometry(
   const light = new THREE.Color(sp.bark.light);
   const young = new THREE.Color(sp.bark.young);
   const [inflMul, inflAdd] = opts.inflate ?? [1, 0];
+  const spread = tree.roots?.spread ?? 0;
 
   for (const strand of buildStrands(tree, layout, opts)) {
     const first = tree.branches[strand[0]!.id]!;
     const fl = layout.get(first.id)!;
-    const isRoot = first.parentId === null;
+    const isRoot = isFoot(first);
     const pl = first.parentId ? layout.get(first.parentId) : undefined;
     const parentR = pl ? pl.r0 + (pl.r1 - pl.r0) * first.attachT : 0;
     // Extend the start back inside the parent so joints look grown, not glued.
@@ -182,7 +183,9 @@ export function buildBarkGeometry(
         const tc = clamp(t, 0, 1);
         let r = l.r0 + (l.r1 - l.r0) * tc;
         const s = t * b.length;
-        if (b.parentId === null) r *= flare(true, s);
+        // Underground it narrows again, so a leaning trunk can't push out through the pot.
+        // On a rock it doesn't spread: it divides into the roots that hold it.
+        if (isFoot(b)) r *= tree.rock ? 0.35 + 0.77 * smoothstep(-0.08, 0.27, s) - 0.12 * smoothstep(0.2, 0.55, s) : flare(s, spread) * (0.4 + 0.6 * smoothstep(-0.08, 0.05, s));
         else if (pi === 0 && b.kind === 'branch') r *= 1 + 0.32 * Math.exp(-Math.max(0, s) / (l.r0 * 2.5 + 0.01));
         // Taper the buried part so it can never poke out of the parent.
         if (t < 0 && pi === 0 && !isRoot && back > 0) r *= 1 + (t / back) * 0.5;
@@ -225,49 +228,96 @@ export function buildBarkGeometry(
 
     // Shimpaku junipers carry a twisting band of bleached deadwood (shari) up the trunk.
     const shari =
-      sp.id === 'juniper' && first.kind === 'trunk' && first.parentId === null && !opts.plain
+      sp.id === 'juniper' && isRoot && !opts.plain
         ? { a0: rng() * Math.PI * 2, twist: 0.9 + rng() * 0.8, width: 0.42 + rng() * 0.22 }
         : null;
     emitTube(samples, transportFrame(fl.frame, samples[0]!.tan), radial, uRepeat, col, ageTone, fl.r0 > 0.05 ? first.length : null, shari);
   }
 
-  // Surface roots (nebari) radiate from the trunk base into the soil.
-  const root = tree.branches[tree.rootId];
-  const rootL = root ? layout.get(root.id) : undefined;
-  if (root && rootL && (!opts.include || opts.include(root.id)) && !opts.range?.has(root.id) && !opts.plain) {
-    const rng = rngFor(tree.seed, 'nebari');
-    const n = 5 + Math.floor(rng() * 3);
-    const r0 = rootL.r0;
+  // Surface roots: over a rock they climb down it; otherwise they radiate into the soil (nebari).
+  if (!opts.plain) {
+    for (const foot of Object.values(tree.branches)) {
+      if (!isFoot(foot) || (opts.include && !opts.include(foot.id)) || opts.range?.has(foot.id)) continue;
+      const l = layout.get(foot.id);
+      if (!l) continue;
+      if (tree.rock) rootsOverRock(l.r0, tree.rock);
+      else nebari(l, foot.at ? foot.id : '');
+    }
+  }
+
+  function nebari(l: BranchLayout, salt: string): void {
+    const rng = salt ? rngFor(tree.seed, 'nebari', salt) : rngFor(tree.seed, 'nebari');
+    const n = 5 + Math.floor(rng() * 3) + Math.round(2 * spread);
+    const { r0, start } = l;
     const col = new THREE.Color(sp.bark.base).lerp(dark, 0.25);
     const spin = rng() * Math.PI * 2;
     for (let i = 0; i < n; i++) {
       const az = spin + (i / n) * Math.PI * 2 + (rng() - 0.5) * 0.7;
       // Short enough to stay inside even a shallow pot; they vanish under the soil.
-      const len = Math.min(r0 * (1.1 + rng() * 0.9), 0.36);
-      const rs = r0 * (0.32 + rng() * 0.16);
-      const wiggle = (rng() - 0.5) * 0.5;
+      const len = Math.min(r0 * (1.1 + rng() * 0.9) * (1 + 0.8 * spread), 0.36 + 0.06 * spread);
+      const rs = r0 * (0.32 + rng() * 0.16) * (1 + 0.15 * spread);
+      const wiggle = (rng() - 0.5) * (0.5 + 0.5 * spread);
       const pts: Ring[] = [];
-      const N = q === 'low' ? 6 : 10;
+      const N = (q === 'low' ? 6 : 10) + Math.round(8 * spread);
       for (let k = 0; k <= N; k++) {
         const t = k / N;
-        const d = r0 * 0.35 + len * t;
+        const d = Math.min(r0 * 0.35 + len * t + r0 * 0.75 * spread * smoothstep(0, 0.6, t), 0.5 + 0.05 * t);
         const bend = wiggle * t * t;
-        const x = Math.cos(az + bend) * d;
-        const z = Math.sin(az + bend) * d;
         // Rise slightly where the root leaves the trunk, then dive into the soil.
-        const y = 0.05 * (1 - t) - 0.09 * t * t + 0.012;
-        pts.push({ p: [x, y, z], tan: [0, 0, 0], r: (rs * Math.pow(1 - t, 1.2) + 0.004) * inflMul + inflAdd });
+        const sunk = 0.05 * (1 - t) - 0.09 * t * t + 0.012;
+        // Combed roots climb the trunk like buttresses and run along the surface before they go down.
+        const proud = 0.07 + r0 * 1.7 * (1 - t) ** 3.2 - 0.03 * t ** 3;
+        const y = sunk + (proud - sunk) * spread;
+        pts.push({ p: [start[0] + Math.cos(az + bend) * d, start[1] + y, start[2] + Math.sin(az + bend) * d], tan: [0, 0, 0], r: (rs * Math.pow(1 - t, 1.2) * (1 - 0.85 * spread * (1 - smoothstep(0, 0.32, t))) + 0.004) * inflMul + inflAdd });
       }
-      for (let k = 0; k <= N; k++) {
-        const a2 = pts[Math.max(0, k - 1)]!.p;
-        const b2 = pts[Math.min(N, k + 1)]!.p;
-        pts[k]!.tan = norm3([b2[0] - a2[0], b2[1] - a2[1], b2[2] - a2[2]]);
-      }
-      const t0 = pts[0]!.tan;
-      const nrm = norm3([-t0[2], 0, t0[0]]);
-      const f0: Frame = { t: t0, n: nrm, b: norm3(crossV(t0, nrm)) };
-      emitTube(pts, f0, radialSegments(rs, q), Math.max(1, Math.round((Math.PI * 2 * rs) / 0.22)), col, 1, null, null);
+      emitRoot(pts, rs, col);
     }
+  }
+
+  /** Each root finds its own way down the stone, forks, and goes to ground. Years thicken them. */
+  function rootsOverRock(r0: number, rock: Rock): void {
+    const rng = rngFor(tree.seed, rock.seed, 'grip');
+    const grip = 0.55 + 0.45 * smoothstep(0, 4, (tree.day - rock.day) / 360);
+    const col = new THREE.Color(sp.bark.base).lerp(dark, 0.2);
+    const n = 7;
+    const spin = rng() * Math.PI * 2;
+    const N = q === 'low' ? 12 : 26;
+    const top = rockTop(rock);
+    const run = (az: number, from: number, r: number, bow: number, turn: number, side: number) => {
+      const pts: Ring[] = [];
+      for (let k = 0; k <= N; k++) {
+        const t = k / N;
+        const up = from * (1 - t);
+        const a = az + turn * t + bow * Math.sin(t * Math.PI * 1.6);
+        const on = rockPoint(rock, a, up);
+        const thick = r * (1 - 0.5 * t) * (1 + 0.1 * Math.sin(t * 19 + az * 7));
+        // Bedded into the stone, not laid upon it.
+        const out = thick * 0.35;
+        // A main root starts inside the trunk, above the stone, and steps out onto it.
+        const h = side ? 1 - smoothstep(0, 0.3, t) : 0;
+        const inner = r0 * (0.42 + 0.8 * (1 - h));
+        const x = on[0] + Math.cos(a) * out;
+        const z = on[2] + Math.sin(a) * out;
+        pts.push({ p: [x + (top[0] + Math.cos(a) * inner - x) * h, on[1] + (top[1] + r0 * 1.3 - on[1]) * h * h, z + (top[2] + Math.sin(a) * inner - z) * h], tan: [0, 0, 0], r: thick * inflMul + inflAdd });
+      }
+      emitRoot(pts, r, col);
+      if (side && rng() < 0.75) run(az + turn * 0.4 + bow * Math.sin(0.4 * Math.PI * 1.6), from * 0.6, r * 0.55, bow * 0.4, side * (0.35 + rng() * 0.4), 0);
+    };
+    for (let i = 0; i < n; i++) {
+      const az = spin + ((i + (rng() - 0.5) * 0.5) / n) * Math.PI * 2;
+      run(az, 0.9, Math.max(0.016, r0 * (0.3 + rng() * 0.22) * grip), (rng() - 0.5) * 0.5, (rng() - 0.5) * 0.7, rng() < 0.5 ? -1 : 1);
+    }
+  }
+
+  function emitRoot(pts: Ring[], r: number, col: THREE.Color): void {
+    pts.forEach((pt, k) => {
+      const a = pts[Math.max(0, k - 1)]!.p;
+      const b = pts[Math.min(pts.length - 1, k + 1)]!.p;
+      pt.tan = norm3([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
+    });
+    const t0 = pts[0]!.tan;
+    const nrm = norm3([-t0[2], 0, t0[0]]);
+    emitTube(pts, { t: t0, n: nrm, b: norm3(crossV(t0, nrm)) }, radialSegments(r, q), Math.max(1, Math.round((Math.PI * 2 * r) / 0.22)), col, 1, null, null);
   }
 
   /** Append one tapered tube following `samples` (parallel-transported rings, capped tip). */

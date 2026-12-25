@@ -409,7 +409,7 @@ export class Stage {
 
   private syncPot(force = false): void {
     const input = this.input!;
-    const potKey = JSON.stringify([input.pot, input.surface, input.tree.seed, seasonOf(this.shownDay) === 'winter']);
+    const potKey = JSON.stringify([input.pot, input.surface, input.tree.seed, input.tree.rock, seasonOf(this.shownDay) === 'winter']);
     if (!force && potKey === this.potKey) return;
     this.potKey = potKey;
     this.rebuildPot();
@@ -716,7 +716,7 @@ export class Stage {
     this.potGroup.clear();
     const input = this.input!;
     this.renderer.shadowMap.needsUpdate = true;
-    const p = buildPot(input.pot, input.surface, input.tree.seed, seasonOf(this.shownDay) === 'winter');
+    const p = buildPot(input.pot, input.surface, input.tree.seed, seasonOf(this.shownDay) === 'winter', input.tree.rock);
     this.potGroup.add(p.group);
     this.disposePot = p.dispose;
     const d = potDims(input.pot);

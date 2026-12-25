@@ -5,7 +5,7 @@ import { SPECIES } from './species';
 import type { Branch, SpeciesId, TreeState } from './types';
 import { norm } from './vec';
 
-export type SaplingPreset = 'nursery' | 'windswept' | 'overgrown' | 'collected' | 'literati';
+export type SaplingPreset = 'nursery' | 'windswept' | 'overgrown' | 'collected' | 'literati' | 'forest' | 'rock';
 
 interface PresetParams {
   height: number;
@@ -25,6 +25,8 @@ const PRESETS: Record<SaplingPreset, PresetParams> = {
   windswept: { height: 2.5, trunkSegments: 4, trunkRadius: 0.21, lean: 0.38, movement: 0.28, density: 1, clearTrunk: 0.2 },
   overgrown: { height: 2.9, trunkSegments: 4, trunkRadius: 0.22, lean: 0.08, movement: 0.3, density: 1.45, clearTrunk: 0.15 },
   collected: { height: 2.6, trunkSegments: 5, trunkRadius: 0.27, lean: 0.18, movement: 0.5, density: 0.95, clearTrunk: 0.28 },
+  forest: { height: 2.7, trunkSegments: 4, trunkRadius: 0.13, lean: 0.06, movement: 0.17, density: 0.5, clearTrunk: 0.42 },
+  rock: { height: 2.15, trunkSegments: 4, trunkRadius: 0.17, lean: 0.24, movement: 0.42, density: 0.95, clearTrunk: 0.24 },
   literati: { height: 3.2, trunkSegments: 5, trunkRadius: 0.15, lean: 0.25, movement: 0.55, density: 0.55, clearTrunk: 0.55 },
 };
 
@@ -34,6 +36,8 @@ export const PRESET_LABELS: Record<SaplingPreset, string> = {
   overgrown: 'Overgrown nursery stock',
   collected: 'Collected yamadori',
   literati: 'Slender literati',
+  forest: 'Forest planting',
+  rock: 'Root over rock',
 };
 
 /** Generated trees stay well below MAX_BRANCHES so growth has headroom. */

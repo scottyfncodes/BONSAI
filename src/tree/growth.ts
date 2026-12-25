@@ -1,5 +1,5 @@
 import { TreeBuilder } from './builder';
-import { type TreeLayout, bezierPoint, childrenIndex, computeLayout, frameAt, radiusAt } from './layout';
+import { type TreeLayout, bezierPoint, childrenIndex, computeLayout, frameAt, isFoot, radiusAt } from './layout';
 import { rngFor } from './rng';
 import { SPECIES, seasonOf, seasonProgress } from './species';
 import { type Branch, type BranchId, type Care, DEFAULT_CARE, MAX_BRANCHES, MAX_DEPTH, MIN_HEALTH, type TreeState } from './types';
@@ -24,6 +24,15 @@ export interface GrowthReport {
 const BUD_DORMANCY = 120;
 const idNum = (id: string): number => Number.parseInt(id.slice(1), 10) || 0;
 const sortedIds = (o: Record<string, unknown>): string[] => Object.keys(o).sort((a, b) => idNum(a) - idNum(b));
+
+/** Years a pot lasts before it is solid root, and how much growth that can cost. */
+const POT_YEARS = 4;
+const BOUND_COST = 0.2;
+
+/** 0 = room to grow, 1 = the pot is solid root. */
+export function rootBound(t: TreeState): number {
+  return clamp((t.day - (t.roots?.day ?? 0)) / 360 - POT_YEARS + 1, 0, 1);
+}
 
 /** Seasonal growth energy multiplier. */
 function seasonVigor(day: number): number {
@@ -87,7 +96,7 @@ function structuredCloneTree(t: TreeState): TreeState {
   for (const [k, b] of Object.entries(t.buds)) buds[k] = { ...b };
   const wounds: TreeState['wounds'] = {};
   for (const [k, w] of Object.entries(t.wounds)) wounds[k] = { ...w };
-  return { ...t, branches, buds, wounds, stats: { ...t.stats } };
+  return { ...t, branches, buds, wounds, stats: { ...t.stats }, ...(t.roots ? { roots: { ...t.roots } } : {}) };
 }
 
 /** Light reaching each foliage-bearing branch: 1 = full sun, 0 = deep shade. */
@@ -136,7 +145,11 @@ function subtreeFoliage(tree: TreeState, kids: Map<BranchId, BranchId[]>): Map<B
   const visit = (id: BranchId): number => {
     const b = tree.branches[id]!;
     let m = b.foliage * b.length;
-    for (const c of kids.get(id) ?? []) m += visit(c);
+    for (const c of kids.get(id) ?? []) {
+      const below = visit(c);
+      // Another trunk stands on its own roots.
+      if (!isFoot(tree.branches[c]!)) m += below;
+    }
     memo.set(id, m);
     return m;
   };
@@ -148,7 +161,7 @@ function step(t: TreeState, dt: number, report: GrowthReport, care: Care): void 
   const sp = SPECIES[t.species].growth;
   const feed = care.feed ? 1.35 : 1;
   const sun = care.placement === 'sun' ? 1 : 0.72;
-  const g = seasonVigor(t.day) * feed;
+  const g = seasonVigor(t.day) * feed * (1 - BOUND_COST * rootBound(t));
   const season = seasonOf(t.day);
   const rng = rngFor(t.seed, t.day, 'grow');
   let layout = computeLayout(t);
@@ -161,6 +174,9 @@ function step(t: TreeState, dt: number, report: GrowthReport, care: Care): void 
   const stress = clamp(t.stats.recentFoliageLoss * sp.foliageSensitivity, 0, 1.2);
   const target = clamp(1 - stress * 0.7, MIN_HEALTH, 1);
   t.health = clamp(lerp(t.health, target, 1 - Math.exp(-dt / 25)), MIN_HEALTH, 1);
+
+  // --- Surface roots creep outward, the way they were combed.
+  if (t.roots && g > 0) t.roots.spread = Math.min(t.roots.combed, t.roots.spread + (dt / 360) * 0.45 * g);
 
   // --- Vigor from light, height (apical dominance) and health.
   let maxY = 0.001;
@@ -180,7 +196,7 @@ function step(t: TreeState, dt: number, report: GrowthReport, care: Care): void 
     const b = t.branches[id]!;
     if (b.dead) continue;
     const d = depth.get(id) ?? 0;
-    if (d === 0 && kids.get(id)?.some((c) => t.branches[c]!.kind === 'trunk')) continue;
+    if (d === 0 && kids.get(id)?.some((c) => t.branches[c]!.kind === 'trunk' && !isFoot(t.branches[c]!))) continue;
     const lt = light.get(id);
     if (lt !== undefined && lt < 0.3 && g > 0) {
       const before = b.foliage;
@@ -296,8 +312,8 @@ function step(t: TreeState, dt: number, report: GrowthReport, care: Care): void 
     // Children must stay thinner than their parent where they attach.
     for (const id of sortedIds(t.branches)) {
       const b = t.branches[id]!;
-      if (!b.parentId) continue;
-      const p = t.branches[b.parentId]!;
+      if (isFoot(b)) continue;
+      const p = t.branches[b.parentId!]!;
       const pr = lerp(p.radius, p.radius * 0.5, b.attachT);
       const cap = b.kind === 'trunk' ? pr * 1.0 : pr * 0.85;
       if (b.radius > cap) b.radius = cap;

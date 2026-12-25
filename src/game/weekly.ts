@@ -1,5 +1,6 @@
 import { type SaplingPreset, generateSapling } from '../tree/generate';
 import type { SpeciesId, TreeState } from '../tree/types';
+import { companions } from './planting';
 
 /**
  * One tree, everyone: each week the same sapling is on every bench. Players
@@ -103,6 +104,7 @@ export function entryProblem(tree: TreeState, week: number): string | null {
   const w = weeklyTree(week);
   const sapling = weeklySapling(week);
   if (tree.species !== w.species || tree.seed !== w.seed || tree.rootId !== sapling.rootId) return 'This is not the tree of the week.';
+  if (tree.rock || companions(tree).length) return 'The tree of the week stands alone in its pot.';
   if (tree.day < sapling.day || tree.day > sapling.day + WEEKLY_DAYS) return 'This tree has grown for more than its three years.';
   const branches = Object.values(tree.branches);
   if (branches.length < 5) return 'There is too little of this tree left to show.';

@@ -42,9 +42,15 @@ export function validateTree(x: unknown): string[] {
     if (b.shari !== undefined && !(isObj(b.shari) && isNum(b.shari.roll) && isNum(b.shari.width) && b.shari.width >= 0 && b.shari.width <= MAX_SHARI)) {
       errs.push(`branch ${id} bad shari`);
     }
+    if (b.at !== undefined && !(Array.isArray(b.at) && b.at.length === 2 && b.at.every((n) => isNum(n) && Math.abs(n) < 2) && b.kind === 'trunk' && b.parentId === x.rootId)) {
+      errs.push(`branch ${id} planted badly`);
+    }
     if (b.parentId === null) roots++;
     else if (typeof b.parentId !== 'string' || !branches[b.parentId]) errs.push(`branch ${id} orphaned`);
   }
+  const share = (n: unknown) => isNum(n) && n >= 0 && n <= 1;
+  if (x.roots !== undefined && !(isObj(x.roots) && isNum(x.roots.day) && share(x.roots.combed) && share(x.roots.spread))) errs.push('bad roots');
+  if (x.rock !== undefined && !(isObj(x.rock) && isNum(x.rock.seed) && isNum(x.rock.day) && share(x.rock.size))) errs.push('bad rock');
   if (roots !== 1) errs.push('tree must have exactly one root');
   // Cycle check: every branch must reach the root.
   if (errs.length === 0) {

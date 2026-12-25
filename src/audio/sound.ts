@@ -146,6 +146,15 @@ class SoundEngine {
     this.tone(ctx, { t, freq: 180, dur: 0.18, gain: 0.04, type: 'triangle', glide: 140 });
   }
 
+  /** Hands in soil: a soft crumble, then the pot set down. */
+  soil(): void {
+    const ctx = this.ready('soil', 200);
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 5; i++) this.noiseBurst(ctx, { t: t + i * 0.055, dur: 0.07, freq: 520 + Math.random() * 500, q: 1.2, gain: 0.09 });
+    this.tone(ctx, { t: t + 0.32, freq: 118, dur: 0.22, gain: 0.07, type: 'triangle', glide: 92 });
+  }
+
   /** Gentle tick while bending. */
   bendTick(): void {
     const ctx = this.ready('bend', 90);

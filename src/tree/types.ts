@@ -61,6 +61,8 @@ export interface Branch {
   wire: Wire | null;
   /** Stripped of its bark (jin): silver deadwood that never grows, heals or bends again. */
   dead?: boolean;
+  /** The foot of another trunk in the same pot: where it stands on the soil (x, z). */
+  at?: [number, number];
   /** A band of bark carved off the trunk (shari). */
   shari?: Shari;
 }
@@ -70,6 +72,25 @@ export interface Shari {
   roll: number;
   /** Share of the way round that is bare, 0..MAX_SHARI. */
   width: number;
+}
+
+/** What years of root work have done under the trunk. */
+export interface Roots {
+  /** Day the tree was last repotted. */
+  day: number;
+  /** 0..1 how far the surface roots have been combed out… */
+  combed: number;
+  /** …and 0..1 how far they have since spread. They follow the comb over years. */
+  spread: number;
+}
+
+/** The boulder a tree stands on, its roots reaching down to the soil. */
+export interface Rock {
+  seed: number;
+  /** 1 = full size; smaller to fit a small pot. */
+  size: number;
+  /** Day the tree was set on it: its grip thickens from then on. */
+  day: number;
 }
 
 /** A dormant growth point. */
@@ -116,6 +137,8 @@ export interface TreeState {
   /** 0.25..1. Never reaches zero – trees in the Studio cannot die. */
   health: number;
   stats: TreeStats;
+  roots?: Roots;
+  rock?: Rock;
 }
 
 export const MIN_HEALTH = 0.25;

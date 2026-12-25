@@ -1,3 +1,4 @@
+import { rockTop } from './rock';
 import type { Branch, BranchId, TreeState } from './types';
 import {
   type Frame,
@@ -35,6 +36,15 @@ export interface BranchLayout {
 export type TreeLayout = Map<BranchId, BranchLayout>;
 
 export const BASE_FRAME: Frame = { t: [0, 1, 0], n: [1, 0, 0], b: [0, 0, 1] };
+
+/** Does this piece of trunk stand on the ground itself? */
+export const isFoot = (b: Branch): boolean => b.parentId === null || b.at !== undefined;
+
+/** Where a trunk leaves the soil, or the rock. */
+export function footPoint(tree: TreeState, b: Branch): V3 {
+  if (b.at) return [b.at[0], 0, b.at[1]];
+  return tree.rock ? rockTop(tree.rock) : [0, 0, 0];
+}
 
 export function childrenIndex(tree: TreeState): Map<BranchId, BranchId[]> {
   const idx = new Map<BranchId, BranchId[]>();
@@ -120,20 +130,24 @@ export function computeLayout(tree: TreeState): TreeLayout {
     };
     out.set(b.id, layout);
     for (const c of children) {
+      if (isFoot(c)) {
+        visit(c, footPoint(tree, c), BASE_FRAME, 0);
+        continue;
+      }
       const p = bezierPoint(layout, c.attachT);
       const f = frameAt(layout, c.attachT);
       const childDepth = c.kind === 'trunk' && b.kind === 'trunk' ? depth : depth + 1;
       visit(c, p, f, childDepth);
     }
   };
-  visit(root, [0, 0, 0], BASE_FRAME, 0);
+  visit(root, footPoint(tree, root), BASE_FRAME, 0);
   return out;
 }
 
 /** The frame a branch is attached in (parent frame at attachT, or the world base frame). */
-export function attachFrame(_tree: TreeState, layout: TreeLayout, b: Branch): { start: V3; frame: Frame } | null {
-  if (b.parentId === null) return { start: [0, 0, 0], frame: BASE_FRAME };
-  const pl = layout.get(b.parentId);
+export function attachFrame(tree: TreeState, layout: TreeLayout, b: Branch): { start: V3; frame: Frame } | null {
+  if (isFoot(b)) return { start: footPoint(tree, b), frame: BASE_FRAME };
+  const pl = layout.get(b.parentId!);
   if (!pl) return null;
   return { start: bezierPoint(pl, b.attachT), frame: frameAt(pl, b.attachT) };
 }

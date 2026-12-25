@@ -515,6 +515,17 @@ h3 {
   margin-left: 4px;
 }
 
+/* Work at the roots, under the pot's own controls. */
+.planting {
+  margin-top: 6px;
+}
+
+.planting small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
 /* The shears' second offer: bare the wood instead of cutting it. */
 .deadwood {
   display: flex;

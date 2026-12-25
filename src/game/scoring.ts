@@ -1,5 +1,5 @@
 import { foliageClusters } from '../tree/foliage';
-import { type TreeLayout, bezierPoint, childrenIndex, computeLayout, frameAt } from '../tree/layout';
+import { type TreeLayout, bezierPoint, childrenIndex, computeLayout, frameAt, isFoot } from '../tree/layout';
 import { SPECIES } from '../tree/species';
 import type { BranchId, TreeState } from '../tree/types';
 import { type V3, clamp, dot } from '../tree/vec';
@@ -85,6 +85,13 @@ function primaryIds(tree: TreeState): BranchId[] {
   return Object.values(tree.branches)
     .filter((b) => b.kind === 'branch' && b.parentId && tree.branches[b.parentId]?.kind === 'trunk')
     .map((b) => b.id);
+}
+
+/** The foot of the trunk a branch grows on. */
+function footOf(tree: TreeState, id: BranchId): BranchId {
+  let b = tree.branches[id]!;
+  while (!isFoot(b)) b = tree.branches[b.parentId!]!;
+  return b.id;
 }
 
 function segIntersect(a: [number, number], b: [number, number], c: [number, number], d: [number, number]): boolean {
@@ -276,7 +283,9 @@ export function analyze(work: Workpiece, yaw: number, layout: TreeLayout = compu
     movement += Math.acos(clamp(dot(a, b), -1, 1));
   }
   const moveS = movement < 0.1 ? 0.35 : band(movement, 0.3, 1.5, 0.9);
-  const thickS = s01((root.r0 * 2) / height / 0.14);
+  // Roots that spread at the surface make a trunk look anchored, and older.
+  const stand = height - root.start[1];
+  const thickS = s01(((root.r0 * 2) / stand / 0.14) * (1 + 0.3 * (tree.roots?.spread ?? 0)));
   const trunk: Metric = {
     id: 'trunk',
     label: METRIC_LABELS.trunk,
@@ -295,7 +304,7 @@ export function analyze(work: Workpiece, yaw: number, layout: TreeLayout = compu
 
   // ------------------------------------------------ structure
   const prim = primaryIds(tree);
-  type Seg = { id: BranchId; a: [number, number]; b: [number, number]; anc: Set<BranchId> };
+  type Seg = { id: BranchId; foot: BranchId; a: [number, number]; b: [number, number]; anc: Set<BranchId> };
   const ancestors = (id: BranchId) => {
     const s = new Set<BranchId>();
     let cur = tree.branches[id]?.parentId ?? null;
@@ -311,27 +320,37 @@ export function analyze(work: Workpiece, yaw: number, layout: TreeLayout = compu
     if (!l || b.kind === 'trunk' || l.depth > 2 || b.length < 0.12) continue;
     // Ignore the inner 15% so branches sharing a junction never "cross".
     const s = bezierPoint(l, 0.15);
-    segs.push({ id: b.id, a: [px(s), s[1]], b: [px(l.end), l.end[1]], anc: ancestors(b.id) });
+    segs.push({ id: b.id, foot: footOf(tree, b.id), a: [px(s), s[1]], b: [px(l.end), l.end[1]], anc: ancestors(b.id) });
   }
   let crossings = 0;
   for (let i = 0; i < segs.length; i++) {
     for (let j = i + 1; j < segs.length; j++) {
       const A = segs[i]!;
       const B = segs[j]!;
-      if (A.anc.has(B.id) || B.anc.has(A.id)) continue;
+      // Neighbours in a forest reach through each other; that is what a wood does.
+      if (A.anc.has(B.id) || B.anc.has(A.id) || A.foot !== B.foot) continue;
       if (segIntersect(A.a, A.b, B.a, B.b)) crossings++;
     }
   }
-  const primHeights = prim.map((id) => layout.get(id)!.start[1]).sort((a, b) => a - b);
   let barPairs = 0;
   let whorls = 0;
-  for (let i = 0; i < primHeights.length; i++) {
-    let n = 1;
-    for (let j = i + 1; j < primHeights.length && primHeights[j]! - primHeights[i]! < 0.07; j++) n++;
-    if (n === 2) barPairs++;
-    if (n >= 3) {
-      whorls++;
-      i += n - 1;
+  let crowd = 0;
+  const trunks = new Map<BranchId, number[]>();
+  for (const id of prim) {
+    const foot = footOf(tree, id);
+    trunks.set(foot, [...(trunks.get(foot) ?? []), layout.get(id)!.start[1]]);
+  }
+  for (const heights of trunks.values()) {
+    heights.sort((a, b) => a - b);
+    crowd += Math.max(0, heights.length - 12);
+    for (let i = 0; i < heights.length; i++) {
+      let n = 1;
+      for (let j = i + 1; j < heights.length && heights[j]! - heights[i]! < 0.07; j++) n++;
+      if (n === 2) barPairs++;
+      if (n >= 3) {
+        whorls++;
+        i += n - 1;
+      }
     }
   }
   let eyePokers = 0;
@@ -345,8 +364,8 @@ export function analyze(work: Workpiece, yaw: number, layout: TreeLayout = compu
     if (!l || l.depth !== 2 || l.start[1] > height * 0.6) continue;
     if (l.frame.t[1] > 0.93) sprouts++;
   }
-  const crowd = Math.max(0, prim.length - 12);
-  const penalty = crossings * 0.07 + barPairs * 0.12 + whorls * 0.15 + eyePokers * 0.1 + sprouts * 0.04 + crowd * 0.03;
+  // A forest is as clean as its trunks are on average.
+  const penalty = (crossings * 0.07 + barPairs * 0.12 + whorls * 0.15 + eyePokers * 0.1 + sprouts * 0.04 + crowd * 0.03) / Math.max(1, trunks.size);
   const structure: Metric = {
     id: 'structure',
     label: METRIC_LABELS.structure,
@@ -405,13 +424,15 @@ export function analyze(work: Workpiece, yaw: number, layout: TreeLayout = compu
   const target = 0.66 * Math.max(height, width * 0.85);
   const ratioS = s01(1 - Math.abs(dims.width / Math.max(target, 0.3) - 1) / 0.6);
   const depthRatio = dims.height / Math.max(root.r0 * 2, 0.02);
-  const depthS = band(depthRatio, 0.9, 2.4, 1.5);
+  // Forests stand in trays, whatever the girth of their trunks.
+  const depthS = style === 'forest' ? band(dims.height, 0.15, 0.42, 0.3) : band(depthRatio, 0.9, 2.4, 1.5);
   const color = potColor(work.pot.colorId);
   const { conifer } = sp;
   const colorS = conifer ? (color.material === 'unglazed' ? 1 : 0.55) : color.material === 'glazed' ? 1 : 0.8;
   const shape = work.pot.shape;
   let shapeS: number;
   if (style === 'cascade') shapeS = shape === 'cascade' ? 1 : 0.3;
+  else if (style === 'forest' || style === 'twin-trunk') shapeS = shape === 'crescent' || shape === 'oval' ? 1 : shape === 'rectangle' ? 0.85 : shape === 'cascade' ? 0.2 : 0.5;
   else if (style === 'windswept' || style === 'literati') shapeS = shape === 'crescent' || shape === 'round' ? 1 : shape === 'oval' ? 0.8 : 0.6;
   else if (conifer) shapeS = shape === 'rectangle' || shape === 'drum' ? 1 : shape === 'oval' ? 0.85 : shape === 'cascade' ? 0.3 : 0.7;
   else shapeS = shape === 'oval' ? 1 : shape === 'round' || shape === 'crescent' ? 0.9 : shape === 'cascade' ? 0.3 : 0.75;

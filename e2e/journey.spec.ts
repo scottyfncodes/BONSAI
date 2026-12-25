@@ -491,3 +491,31 @@ test('deadwood: carve the trunk, strip a branch, and both are there after a relo
   await expect(page.getByTestId('viewport').locator('canvas')).toBeVisible();
   expect(await bared()).toEqual([1, true]);
 });
+
+test('roots: repot, stand a tree on a rock, and grow a forest from a tray of saplings', async ({ page }) => {
+  await open(page);
+  const tree = async () => (await savedActive(page))!.tree as TreeState;
+  const feet = (t: TreeState) => Object.values(t.branches).filter((b) => b.at).length;
+  await page.getByTestId('tool-pot').click();
+  await page.getByTestId('repot').click();
+  await expect.poll(async () => (await tree()).roots?.combed ?? 0).toBeGreaterThan(0.3);
+  await page.getByTestId('rock').click();
+  await expect.poll(async () => !!(await tree()).rock).toBe(true);
+  // A tree on a rock stands alone.
+  await expect(page.getByTestId('companion')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Lift off the rock' }).click();
+  await expect.poll(async () => !!(await tree()).rock).toBe(false);
+
+  await page.getByTestId('tab-collection').click();
+  await page.getByRole('button', { name: /new tree|start a tree/i }).first().click();
+  await page.getByTestId('species-elm').click();
+  await page.getByRole('button', { name: 'Forest planting' }).click();
+  await page.getByTestId('plant').click();
+  await expect.poll(async () => feet(await tree())).toBe(4);
+  await page.getByTestId('tool-pot').click();
+  await page.getByTestId('companion').click();
+  await expect.poll(async () => feet(await tree())).toBe(5);
+  await page.reload();
+  await expect(page.getByTestId('viewport').locator('canvas')).toBeVisible();
+  expect(feet(await tree())).toBe(5);
+});
