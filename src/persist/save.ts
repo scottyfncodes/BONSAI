@@ -1,3 +1,4 @@
+import { validName } from '../game/weekly';
 import type { Best } from '../game/challenges';
 import type { ChallengeAttempt, ChallengeLink, TreeRecord, TreeStyle } from '../game/model';
 import { MAX_STONES, POT_SHAPES, type PotStyle, type SurfaceStyle } from '../game/pots';
@@ -88,6 +89,10 @@ function validHeirloom(h: unknown): boolean {
   return h === undefined || (isObj(h) && isNum(h.plantedAt) && isNum(h.plantedDay) && isNum(h.epoch) && typeof h.southern === 'boolean');
 }
 
+function validWeekly(w: unknown): boolean {
+  return w === undefined || (isObj(w) && isNum(w.week) && (w.shown === null || validName(w.shown)) && (w.entry === null || isStr(w.entry)));
+}
+
 /** Returns a list of problems; empty = safe to load. */
 export function validateRecord(r: unknown): string[] {
   if (!isObj(r)) return ['record is not an object'];
@@ -106,6 +111,7 @@ export function validateRecord(r: unknown): string[] {
   if (!validChallenge(r.challenge)) errs.push('challenge');
   if (!Array.isArray(r.history) || !r.history.every(validAttempt)) errs.push('history');
   if (!validHeirloom(r.heirloom)) errs.push('heirloom');
+  if (!validWeekly(r.weekly)) errs.push('weekly');
   return errs;
 }
 

@@ -197,6 +197,20 @@ export const IconReplay = (p: P) => (
   </svg>
 );
 
+/** Someone bowing. */
+export const IconBow = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="5" cy="13" r="2.1" />
+    <path d="M8.2 10.4c3.4-2.6 8.3-2.6 8.3 1.6v8M14 20h5" />
+  </svg>
+);
+
+export const IconFlag = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M6 20.5V4.5M6 5.2c4-2 7 2 12 0v8.4c-5 2-8-2-12 0" />
+  </svg>
+);
+
 export const IconUp = (p: P) => (
   <svg {...base(p)}>
     <path d="M12 19V5M6.5 10.5 12 5l5.5 5.5" />

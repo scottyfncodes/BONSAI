@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { openFilm, openPortrait, readThumb, toast } from '../app/actions';
 import { getState, setState, useStore } from '../app/store';
 import { Seal } from './art';
+import { WeeklyCard } from './Weekly';
 import { type Portrait, deletePortrait, listPortraits } from '../persist/portraits';
 import { IconCamera, IconClose, IconDownload, IconFilm, IconShare, IconTrash, TreeMark } from './icons';
 
@@ -80,6 +81,7 @@ export function Gallery() {
             </button>
           )}
         </div>
+        <WeeklyCard />
         {error && <div className="notice">Portrait storage isn’t available in this browser mode. You can still download portraits as you take them.</div>}
         {portraits && portraits.length === 0 && !error && (
           <div className="empty" style={{ padding: '20px 24px 0' }}>

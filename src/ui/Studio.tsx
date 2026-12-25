@@ -19,6 +19,8 @@ import { clock, emitFx, view } from '../app/bus';
 import { type StudioState, activeRecord, getState, useStore } from '../app/store';
 import { sound } from '../audio/sound';
 import { challengeDef, evaluateChallenge, movesUsed, restLeft, variantDef } from '../game/challenges';
+import { weekOf } from '../game/weekly';
+import { WeeklyHud } from './Weekly';
 import { type TreeRecord, ageYears, whenLabel } from '../game/model';
 import type { Stage } from '../render/stage';
 import { SEASON_SCENERY } from '../render/scenery';
@@ -31,7 +33,7 @@ import { TreeViewport } from './TreeViewport';
 export function Studio() {
   const st = useStore((s) => s.studio);
   const record = useStore(activeRecord);
-  const visible = useStore((s) => s.route === 'studio' && !s.portraitId && !s.filmId);
+  const visible = useStore((s) => s.route === 'studio' && !s.portraitId && !s.filmId && s.exhibition === null);
   const stageRef = useRef<Stage | null>(null);
   const onStage = useCallback((s: Stage | null) => {
     stageRef.current = s;
@@ -84,7 +86,7 @@ export function Studio() {
         onStage={onStage}
       />
       <StudioHeader record={record} st={st} />
-      {record.challenge ? <ChallengeHud record={record} st={st} /> : !cinema && <Coach st={st} />}
+      {record.challenge ? <ChallengeHud record={record} st={st} /> : record.weekly?.week === weekOf() ? <WeeklyHud record={record} day={work.tree.day} /> : !cinema && <Coach st={st} />}
       {cinema && <Passing record={record} />}
       <div className="studio-bottom" inert={cinema}>
         <div className="edit-row">
@@ -370,7 +372,7 @@ function useStudioKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = getState();
-      if (s.route !== 'studio' || s.sheet || s.portraitId || s.filmId || !s.studio) return;
+      if (s.route !== 'studio' || s.sheet || s.portraitId || s.filmId || s.exhibition !== null || !s.studio) return;
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       const mod = e.metaKey || e.ctrlKey;

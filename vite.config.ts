@@ -9,7 +9,7 @@ function offline(): Plugin {
   const icons = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/apple-touch-icon.png'];
   return {
     name: 'bonsai-offline',
-    apply: 'build',
+    apply: (_, { command, isSsrBuild }) => command === 'build' && !isSsrBuild,
     generateBundle(_, bundle) {
       const files = Object.keys(bundle)
         .filter((f) => f.startsWith('assets/') && !f.endsWith('.map'))
@@ -25,20 +25,23 @@ function offline(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ isSsrBuild }) => ({
   plugins: [react(), offline()],
+  // The server bundle carries the library with it; only Node itself stays outside.
+  ssr: { noExternal: true },
   build: {
-    target: 'es2020',
+    target: isSsrBuild ? 'node22' : 'es2020',
+    copyPublicDir: !isSsrBuild,
     chunkSizeWarningLimit: 800,
     rollupOptions: {
       output: {
         // Keep the 3D engine in its own long-lived cached chunk.
-        manualChunks: (id) => (id.includes('node_modules/three') ? 'three' : id.includes('node_modules') ? 'vendor' : undefined),
+        manualChunks: isSsrBuild ? undefined : (id) => (id.includes('node_modules/three') ? 'three' : id.includes('node_modules') ? 'vendor' : undefined),
       },
     },
   },
   test: {
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'server/**/*.test.ts'],
     environment: 'node',
   },
-});
+}));

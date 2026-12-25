@@ -32,6 +32,7 @@ import { SPECIES, SPECIES_IDS, seasonOf } from '../tree/species';
 import type { SpeciesId } from '../tree/types';
 import { downloadBlob } from './Gallery';
 import { IconCamera, IconFilm, IconDownload, IconLock, IconPencil, IconPlus, IconSettings, IconTrash, TreeMark } from './icons';
+import { ShowTreeSheet } from './Weekly';
 import { JudgeCards, Verdicts } from './Judges';
 import { MetricBar } from './Panels';
 
@@ -67,6 +68,7 @@ export function Sheets() {
 const SHEET_NAMES: Record<NonNullable<Sheet>['kind'], string> = {
   newTree: 'Start a tree',
   heirloom: 'Plant an heirloom',
+  showTree: 'Show your tree',
   treeOptions: 'Tree options',
   rename: 'Rename tree',
   confirmDelete: 'Delete tree',
@@ -81,6 +83,8 @@ function SheetBody({ sheet }: { sheet: NonNullable<Sheet> }) {
       return <NewTree />;
     case 'heirloom':
       return <PlantHeirloom />;
+    case 'showTree':
+      return <ShowTreeSheet id={sheet.treeId} />;
     case 'treeOptions':
       return <TreeOptions id={sheet.treeId} />;
     case 'rename':
