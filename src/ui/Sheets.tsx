@@ -33,6 +33,7 @@ import type { SpeciesId } from '../tree/types';
 import { downloadBlob } from './Gallery';
 import { IconCamera, IconFilm, IconDownload, IconLock, IconPencil, IconPlus, IconSettings, IconTrash, TreeMark } from './icons';
 import { ShowTreeSheet } from './Weekly';
+import { LessonDone, LessonIntro } from './Lessons';
 import { JudgeCards, Verdicts } from './Judges';
 import { MetricBar } from './Panels';
 
@@ -74,6 +75,8 @@ const SHEET_NAMES: Record<NonNullable<Sheet>['kind'], string> = {
   confirmDelete: 'Delete tree',
   challengeIntro: 'Challenge',
   challengeResult: 'Challenge result',
+  lessonIntro: 'Lesson',
+  lessonDone: 'Lesson finished',
   settings: 'Sound and settings',
 };
 
@@ -91,6 +94,10 @@ function SheetBody({ sheet }: { sheet: NonNullable<Sheet> }) {
       return <Rename id={sheet.treeId} />;
     case 'confirmDelete':
       return <ConfirmDelete id={sheet.treeId} />;
+    case 'lessonIntro':
+      return <LessonIntro id={sheet.lessonId} />;
+    case 'lessonDone':
+      return <LessonDone id={sheet.lessonId} />;
     case 'challengeIntro':
       return <ChallengeIntro challengeId={sheet.challengeId} variantId={sheet.variantId} />;
     case 'challengeResult':

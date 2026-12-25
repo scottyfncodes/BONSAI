@@ -20,6 +20,7 @@ import { type StudioState, activeRecord, getState, useStore } from '../app/store
 import { sound } from '../audio/sound';
 import { challengeDef, evaluateChallenge, movesUsed, restLeft, variantDef } from '../game/challenges';
 import { weekOf } from '../game/weekly';
+import { LessonHud } from './Lessons';
 import { WeeklyHud } from './Weekly';
 import { type TreeRecord, ageYears, whenLabel } from '../game/model';
 import type { Stage } from '../render/stage';
@@ -86,7 +87,7 @@ export function Studio() {
         onStage={onStage}
       />
       <StudioHeader record={record} st={st} />
-      {record.challenge ? <ChallengeHud record={record} st={st} /> : record.weekly?.week === weekOf() ? <WeeklyHud record={record} day={work.tree.day} /> : !cinema && <Coach st={st} />}
+      {record.challenge ? <ChallengeHud record={record} st={st} /> : record.lesson && !record.lesson.done ? <LessonHud record={record} st={st} /> : record.weekly?.week === weekOf() ? <WeeklyHud record={record} day={work.tree.day} /> : !cinema && <Coach st={st} />}
       {cinema && <Passing record={record} />}
       <div className="studio-bottom" inert={cinema}>
         <div className="edit-row">

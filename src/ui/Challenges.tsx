@@ -4,6 +4,7 @@ import { CHALLENGES } from '../game/challenges';
 import { unlockDef } from '../game/unlocks';
 import { SPECIES } from '../tree/species';
 import { ChallengeArt, Seal } from './art';
+import { Apprenticeship } from './Lessons';
 import { WeeklyCard } from './Weekly';
 import { JudgeCards, Stars } from './Judges';
 import { IconCheck, IconChevron, IconLock } from './icons';
@@ -24,6 +25,7 @@ export function Challenges() {
           </div>
         </div>
         <WeeklyCard />
+        <Apprenticeship />
         <JudgeCards />
         {CHALLENGES.map((def) => {
           const bestStars = Math.max(0, ...def.variants.map((v) => profile.best[v.id]?.stars ?? 0));

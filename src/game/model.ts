@@ -67,6 +67,12 @@ export interface HeirloomLink {
   southern: boolean;
 }
 
+/** A tree being used to learn one of the classical styles (see lessons.ts). */
+export interface LessonLink {
+  id: string;
+  done: boolean;
+}
+
 export interface TreeRecord {
   id: string;
   name: string;
@@ -84,6 +90,7 @@ export interface TreeRecord {
   history: ChallengeAttempt[];
   heirloom?: HeirloomLink;
   weekly?: WeeklyLink;
+  lesson?: LessonLink;
 }
 
 export const PRESET_AGE: Record<SaplingPreset, number> = {
@@ -94,6 +101,7 @@ export const PRESET_AGE: Record<SaplingPreset, number> = {
   literati: 12,
   forest: 8,
   rock: 14,
+  whip: 3,
 };
 
 /** The pot each species arrives in. */

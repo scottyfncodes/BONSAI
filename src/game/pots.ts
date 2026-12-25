@@ -26,6 +26,7 @@ export const POT_COLORS: PotColor[] = [
   { id: 'cobalt', name: 'Cobalt', hex: '#2f4a7a', material: 'glazed', unlock: 'pot:cobalt' },
   { id: 'vermilion', name: 'Vermilion', hex: '#b8452c', material: 'glazed', unlock: 'pot:vermilion' },
   { id: 'nanban', name: 'Nanban stoneware', hex: '#5e4a3c', material: 'unglazed', unlock: 'pot:nanban' },
+  { id: 'kaki', name: 'Persimmon glaze', hex: '#a4552a', material: 'glazed', unlock: 'pot:kaki' },
 ];
 
 export interface PotShapeDef {

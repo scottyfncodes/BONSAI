@@ -42,6 +42,8 @@ export type Sheet =
   | { kind: 'confirmDelete'; treeId: string }
   | { kind: 'challengeIntro'; challengeId: string; variantId: string }
   | { kind: 'challengeResult'; treeId: string; result: ChallengeResult; unlocked: string[] }
+  | { kind: 'lessonIntro'; lessonId: string }
+  | { kind: 'lessonDone'; lessonId: string }
   | { kind: 'settings' }
   | null;
 

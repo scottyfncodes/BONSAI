@@ -12,6 +12,7 @@ export const UNLOCKS: UnlockDef[] = [
   { id: 'pot:cobalt', name: 'Cobalt glaze', kind: 'pot', description: 'Deep blue glaze – stunning with autumn maple.' },
   { id: 'pot:vermilion', name: 'Vermilion glaze', kind: 'pot', description: 'A bold red glaze for confident compositions.' },
   { id: 'pot:nanban', name: 'Nanban stoneware', kind: 'pot', description: 'Rough, ancient-looking stoneware.' },
+  { id: 'pot:kaki', name: 'Persimmon glaze', kind: 'pot', description: 'Given to those who finish the apprenticeship.' },
   { id: 'stone:quartz', name: 'White quartz', kind: 'stone', description: 'Bright accent stones.' },
   { id: 'bg:ink', name: 'Ink backdrop', kind: 'background', description: 'A dark, dramatic backdrop for portraits.' },
   { id: 'bg:moss', name: 'Moss garden backdrop', kind: 'background', description: 'A soft green backdrop for portraits.' },
