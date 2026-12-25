@@ -407,7 +407,7 @@ export function analyze(work: Workpiece, yaw: number, layout: TreeLayout = compu
   const depthRatio = dims.height / Math.max(root.r0 * 2, 0.02);
   const depthS = band(depthRatio, 0.9, 2.4, 1.5);
   const color = potColor(work.pot.colorId);
-  const conifer = tree.species !== 'maple';
+  const { conifer } = sp;
   const colorS = conifer ? (color.material === 'unglazed' ? 1 : 0.55) : color.material === 'glazed' ? 1 : 0.8;
   const shape = work.pot.shape;
   let shapeS: number;
@@ -443,7 +443,7 @@ export function analyze(work: Workpiece, yaw: number, layout: TreeLayout = compu
   for (const b of Object.values(tree.branches)) {
     if (b.wire) bite += b.wire.bite;
     const hasKids = (kids.get(b.id) ?? []).length > 0;
-    if (b.kind !== 'branch' || hasKids) continue;
+    if (b.kind !== 'branch' || hasKids || b.dead) continue;
     ends++;
     if (b.foliage < 0.05) stubs++;
   }
@@ -501,6 +501,7 @@ export function analyze(work: Workpiece, yaw: number, layout: TreeLayout = compu
   let reach = 0;
   let tipsTotal = 0;
   for (const id of prim) {
+    if (tree.branches[id]!.dead) continue;
     let tips = 0;
     const stack = [id];
     while (stack.length) {
@@ -513,13 +514,14 @@ export function analyze(work: Workpiece, yaw: number, layout: TreeLayout = compu
     fine += len * s01((tips - 1.5) / 6);
     reach += len;
   }
-  const meanTips = prim.length ? tipsTotal / prim.length : 0;
+  const living = prim.filter((id) => !tree.branches[id]!.dead).length;
+  const meanTips = living ? tipsTotal / living : 0;
   const ramification: Metric = {
     id: 'ramification',
     label: METRIC_LABELS.ramification,
-    score: reach > 0 ? 100 * (fine / reach) * Math.min(1, prim.length / 4) : 0,
+    score: reach > 0 ? 100 * (fine / reach) * Math.min(1, living / 4) : 0,
     note:
-      prim.length < 4
+      living < 4
         ? 'Too few main branches to carry fine twigs.'
         : meanTips < 4
           ? 'Branches are still long and plain. Growing seasons make them divide.'

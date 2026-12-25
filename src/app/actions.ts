@@ -33,12 +33,17 @@ import { computeLayout } from '../tree/layout';
 import {
   aimTip as aimTipOp,
   applyWire as applyWireOp,
+  carveShari,
+  makeJin,
   previewPrune,
+  previewStrip,
   prune,
   releaseShape as releaseShapeOp,
   removeWire as removeWireOp,
   setShape as setShapeOp,
 } from '../tree/ops';
+import { viewAxes } from '../game/scoring';
+import { SPECIES } from '../tree/species';
 import { rotateAxis } from '../tree/vec';
 import { mulberry32 } from '../tree/rng';
 import type { BranchId, Care, SpeciesId } from '../tree/types';
@@ -365,7 +370,7 @@ export function newTree(species: SpeciesId, preset: SaplingPreset): void {
   addRecord(r);
   openTree(r.id);
   sound.rustle(0.6);
-  toast(`A new ${species === 'maple' ? 'maple' : species} is on your bench.`, 'success');
+  toast(`A new ${SPECIES[species].short.toLowerCase()} is on your bench.`, 'success');
 }
 
 export function plantHeirloom(species: SpeciesId, name: string, southern: boolean): void {
@@ -634,6 +639,36 @@ export function cutSelected(): void {
   );
   advanceOnboarding(2);
   if (preview.foliageFraction > 0.35) toast('A heavy cut – the tree will need time to recover.', 'warn');
+}
+
+/** Strip the selected branch to a jin. */
+export function stripSelected(): void {
+  const st = studio();
+  if (!st?.selected) return;
+  const work = st.history.present;
+  const res = makeJin(work.tree, st.selected);
+  if (!res.ok) return toast(res.reason, 'warn');
+  const preview = previewStrip(work.tree, st.selected);
+  emitFx({ type: 'cut', before: sceneOf(work), preview });
+  sound.snip(0.7);
+  sound.creak();
+  sound.haptic([10, 30, 6]);
+  commit({ ...work, tree: res.tree }, { cutT: 0 });
+  announce('Stripped to deadwood. Weather will silver it.');
+  if (preview.foliageFraction > 0.35) toast('A heavy cut – the tree will need time to recover.', 'warn');
+}
+
+/** Carve the selected piece of trunk on the side facing the viewer. */
+export function carveSelected(): void {
+  const st = studio();
+  if (!st?.selected) return;
+  const work = st.history.present;
+  const res = carveShari(work.tree, computeLayout(work.tree), st.selected, viewAxes(view.yaw).toward);
+  if (!res.ok) return toast(res.reason, 'warn');
+  sound.creak();
+  sound.haptic([6, 20, 6]);
+  commit({ ...work, tree: res.tree });
+  announce('Bark carved away.');
 }
 
 export function applyWireToSelected(): void {

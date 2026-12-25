@@ -50,11 +50,11 @@ export function buildMarks(tree: TreeState, layout: TreeLayout, sp: SpeciesDef):
 
   const buds = Object.values(tree.buds).filter((b) => layout.has(b.branchId));
   if (buds.length) {
-    const pine = sp.id === 'pine';
+    const candle = sp.foliage.kind === 'needle';
     const geo = new THREE.SphereGeometry(1, 8, 6);
-    if (pine) geo.scale(0.7, 1.8, 0.7);
+    if (candle) geo.scale(0.7, 1.8, 0.7);
     const mat = new THREE.MeshStandardMaterial({
-      color: pine ? '#cdbb83' : sp.id === 'maple' ? '#a5462f' : '#a9c56e',
+      color: sp.foliage.bud,
       roughness: 0.6,
     });
     disposables.push(geo, mat);

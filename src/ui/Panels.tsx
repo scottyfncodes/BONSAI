@@ -3,6 +3,7 @@ import {
   addStone,
   applyWireToSelected,
   beginDrag,
+  carveSelected,
   commit,
   commitFrom,
   cutSelected,
@@ -24,6 +25,7 @@ import {
   setCopperPreferred,
   setPot,
   setTool,
+  stripSelected,
   toggleSilhouette,
   toggleTurntable,
 } from '../app/actions';
@@ -35,8 +37,9 @@ import { POT_COLORS, POT_SHAPES, STONE_KINDS } from '../game/pots';
 import { type Metric, analyze } from '../game/scoring';
 import { unlockDef } from '../game/unlocks';
 import { computeLayout } from '../tree/layout';
-import { canWire, holdFraction, normaliseCutT, previewPrune } from '../tree/ops';
+import { canStrip, canWire, holdFraction, normaliseCutT, previewPrune } from '../tree/ops';
 import { SPECIES } from '../tree/species';
+import type { Branch } from '../tree/types';
 import {
   IconArrow,
   IconCamera,
@@ -100,6 +103,23 @@ export function PrunePanel({ st }: { st: StudioState }) {
           <IconShears /> Cut
         </button>
       </div>
+      {SPECIES[tree.species].deadwood && !b.dead && <Deadwood st={st} b={b} />}
+    </div>
+  );
+}
+
+/** Bared wood: a branch becomes a jin, the trunk is carved with shari on the side you see. */
+function Deadwood({ st, b }: { st: StudioState; b: Branch }) {
+  const can = canStrip(st.history.present.tree, b.id);
+  const trunk = b.kind === 'trunk';
+  return (
+    <div className="deadwood">
+      <p className="hint">{!can.ok ? can.reason : trunk ? (b.shari ? 'Carve the bare wood wider.' : 'Carve silver deadwood into the side facing you.') : 'Or strip it to silver deadwood. It never grows back.'}</p>
+      {can.ok && (
+        <button className="btn small" onClick={trunk ? carveSelected : stripSelected} data-testid="strip-button">
+          {trunk ? 'Carve shari' : 'Make jin'}
+        </button>
+      )}
     </div>
   );
 }
@@ -148,7 +168,9 @@ export function ShapePanel({ st }: { st: StudioState }) {
         <div className="panel-main">
           <div className="panel-title">{branchLabel(tree, b)}</div>
           <div className="panel-sub">
-            {st.resisting ? (
+            {b.dead ? (
+              'Deadwood. It keeps this shape for good.'
+            ) : st.resisting ? (
               <span className="warn-text">The wood resists. Wire it to go further.</span>
             ) : b.wire ? (
               `Wired: holds the full bend (${Math.round(b.wire.set * 100)}% set)`
@@ -157,7 +179,7 @@ export function ShapePanel({ st }: { st: StudioState }) {
             )}
           </div>
         </div>
-        {!b.wire && (
+        {!b.wire && !b.dead && (
           <button className="btn small" onClick={applyWireToSelected} disabled={!wireCheck.ok} title={wireCheck.ok ? undefined : wireCheck.reason}>
             <IconWire /> Wire
           </button>
@@ -166,7 +188,7 @@ export function ShapePanel({ st }: { st: StudioState }) {
           <IconClose />
         </button>
       </div>
-      <div className="nudges" role="group" aria-label="Nudge branch">
+      {!b.dead && <div className="nudges" role="group" aria-label="Nudge branch">
         <button className="chip" onClick={() => nudgeSelected('up')} aria-label="Raise branch">
           <IconArrow dir="up" />
         </button>
@@ -185,7 +207,7 @@ export function ShapePanel({ st }: { st: StudioState }) {
         <button className="chip" onClick={() => nudgeSelected('curve-')} aria-label="Less curve">
           ⌒−
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

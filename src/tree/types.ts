@@ -3,7 +3,7 @@
  * no renderer types. Every edit produces a new TreeState (structural sharing
  * of untouched branches) so undo/redo is a simple snapshot stack.
  */
-export type SpeciesId = 'juniper' | 'maple' | 'pine';
+export type SpeciesId = 'juniper' | 'maple' | 'pine' | 'elm' | 'plum' | 'azalea';
 export type BranchId = string;
 
 /** Branch shape, expressed relative to the parent's frame at the attach point. */
@@ -59,6 +59,17 @@ export interface Branch {
   /** 0..1 – growth energy this branch receives (light, position, health). */
   vigor: number;
   wire: Wire | null;
+  /** Stripped of its bark (jin): silver deadwood that never grows, heals or bends again. */
+  dead?: boolean;
+  /** A band of bark carved off the trunk (shari). */
+  shari?: Shari;
+}
+
+export interface Shari {
+  /** Direction of its middle around the branch (radians). */
+  roll: number;
+  /** Share of the way round that is bare, 0..MAX_SHARI. */
+  width: number;
 }
 
 /** A dormant growth point. */
@@ -110,3 +121,5 @@ export interface TreeState {
 export const MIN_HEALTH = 0.25;
 export const MAX_BRANCHES = 420;
 export const MAX_DEPTH = 7;
+/** Sap needs a live vein: this much of a trunk can be bared, no more. */
+export const MAX_SHARI = 0.5;

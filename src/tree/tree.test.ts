@@ -20,6 +20,15 @@ import { MAX_BRANCHES, MIN_HEALTH, type TreeState } from './types';
 import { validateTree } from './validate';
 import { dist, dot, norm, sub } from './vec';
 
+it('a trunk narrows without a step where its pieces meet, however long it has grown', () => {
+  const t = advance(generateSapling('elm', 31), 720).tree;
+  const layout = computeLayout(t);
+  for (const b of Object.values(t.branches)) {
+    if (b.kind !== 'trunk' || !b.parentId) continue;
+    expect(layout.get(b.parentId)!.r1).toBeCloseTo(b.radius, 6);
+  }
+});
+
 const sapling = (seed = 42) => generateSapling('juniper', seed);
 
 /** A primary branch (child of a trunk segment) that has children of its own. */

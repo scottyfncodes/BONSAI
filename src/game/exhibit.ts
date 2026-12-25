@@ -14,7 +14,7 @@ export interface Packed {
   seed: number;
   day: number;
   health: number;
-  /** id, parent index, trunk?, attachT, length, radius, divergence, roll, bend, bendAngle, bornDay, foliage, vigor, wire (-1 none, 0 aluminium, 1 copper) */
+  /** id, parent index, trunk?, attachT, length, radius, divergence, roll, bend, bendAngle, bornDay, foliage, vigor, wire (-1 none, 0 aluminium, 1 copper), dead?, shari roll, shari width */
   branches: [string, ...number[]][];
   /** branch index, t, roll, size, day, heal */
   wounds: number[][];
@@ -45,7 +45,7 @@ export function packWork({ tree, pot, surface }: Workpiece): Packed {
       const s = b.shape;
       const parent = b.parentId === null ? -1 : index.get(b.parentId)!;
       const wire = b.wire ? (b.wire.copper ? 1 : 0) : -1;
-      return [id, parent, b.kind === 'trunk' ? 1 : 0, ...[b.attachT, b.length, b.radius, s.divergence, s.roll, s.bend, s.bendAngle, b.bornDay, b.foliage, b.vigor].map(round), wire];
+      return [id, parent, b.kind === 'trunk' ? 1 : 0, ...[b.attachT, b.length, b.radius, s.divergence, s.roll, s.bend, s.bendAngle, b.bornDay, b.foliage, b.vigor].map(round), wire, b.dead ? 1 : 0, round(b.shari?.roll ?? 0), round(b.shari?.width ?? 0)];
     }),
     wounds: Object.values(tree.wounds)
       .filter((w) => index.has(w.branchId))
@@ -71,9 +71,9 @@ export function unpackWork(x: unknown): Workpiece | null {
   const ids: string[] = [];
   const branches: TreeState['branches'] = {};
   for (const b of p.branches as unknown[]) {
-    if (!Array.isArray(b) || typeof b[0] !== 'string' || !/^[a-z]{1,8}\d{0,6}$/.test(b[0]) || !row(b.slice(1), 13)) return null;
+    if (!Array.isArray(b) || typeof b[0] !== 'string' || !/^[a-z]{1,8}\d{0,6}$/.test(b[0]) || !row(b.slice(1), 16)) return null;
     const [id, ...n] = b as [string, ...number[]];
-    const [parent, trunk, attachT, length, radius, divergence, roll, bend, bendAngle, bornDay, foliage, vigor, wire] = n as [number, number, number, number, number, number, number, number, number, number, number, number, number];
+    const [parent, trunk, attachT, length, radius, divergence, roll, bend, bendAngle, bornDay, foliage, vigor, wire, dead, shariRoll, shariWidth] = n as [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number];
     if (Object.hasOwn(branches, id) || (ids.length === 0 ? parent !== -1 : !Number.isInteger(parent) || !within(parent, 0, ids.length - 1))) return null;
     if (!within(attachT, 0, 1) || !within(bend, 0, 2) || !within(vigor, 0, 2)) return null;
     const shape = { divergence, roll, bend, bendAngle };
@@ -90,6 +90,8 @@ export function unpackWork(x: unknown): Workpiece | null {
       foliage,
       vigor,
       wire: wire === -1 ? null : { appliedDay: p.day, set: 0, bite: 0, copper: wire === 1 },
+      ...(dead === 1 ? { dead: true } : {}),
+      ...(shariWidth > 0 ? { shari: { roll: shariRoll, width: shariWidth } } : {}),
     };
     ids.push(id);
   }

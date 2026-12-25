@@ -168,7 +168,7 @@ function step(t: TreeState, dt: number, report: GrowthReport, care: Care): void 
   for (const id of sortedIds(t.branches)) {
     const b = t.branches[id]!;
     const l = layout.get(id);
-    if (!l) continue;
+    if (!l || b.dead) continue;
     const h = clamp(l.end[1] / maxY, 0, 1);
     const apical = lerp(1, 0.55 + h * 0.75, sp.apical);
     const lt = (light.get(id) ?? 0.7) * sun;
@@ -178,6 +178,7 @@ function step(t: TreeState, dt: number, report: GrowthReport, care: Care): void 
   // --- Foliage: twigs fill in during the growing season; deep shade causes die-back.
   for (const id of sortedIds(t.branches)) {
     const b = t.branches[id]!;
+    if (b.dead) continue;
     const d = depth.get(id) ?? 0;
     if (d === 0 && kids.get(id)?.some((c) => t.branches[c]!.kind === 'trunk')) continue;
     const lt = light.get(id);
@@ -194,7 +195,7 @@ function step(t: TreeState, dt: number, report: GrowthReport, care: Care): void 
   const youngDays = 120;
   for (const id of sortedIds(t.branches)) {
     const b = t.branches[id]!;
-    if (t.day - b.bornDay > youngDays || g === 0) continue;
+    if (b.dead || t.day - b.bornDay > youngDays || g === 0) continue;
     const max = sp.shoot * (0.7 + b.vigor * 0.6);
     if (b.length < max) b.length = Math.min(max, b.length + (dt * sp.shoot * g * b.vigor) / 35);
   }
@@ -286,6 +287,7 @@ function step(t: TreeState, dt: number, report: GrowthReport, care: Care): void 
     const mass = subtreeFoliage(t, kids);
     for (const id of sortedIds(t.branches)) {
       const b = t.branches[id]!;
+      if (b.dead) continue;
       const m = mass.get(id) ?? 0;
       // Trunks carry the whole crown and keep thickening for decades.
       const targetR = b.kind === 'trunk' ? 0.04 + 0.06 * Math.sqrt(m) * sp.thicken : 0.008 + 0.03 * Math.sqrt(m) * sp.thicken;

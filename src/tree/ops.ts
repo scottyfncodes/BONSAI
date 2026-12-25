@@ -11,7 +11,7 @@ import {
   subtreeIds,
 } from './layout';
 import { SPECIES } from './species';
-import type { Branch, BranchId, Shape, TreeState } from './types';
+import { MAX_SHARI, type Branch, type BranchId, type Shape, type TreeState } from './types';
 import {
   type Frame,
   type V3,
@@ -121,7 +121,9 @@ export function prune(tree: TreeState, id: BranchId, cutT = 0): OpResult {
   for (const [bid, bud] of Object.entries(next.buds)) if (removedSet.has(bud.branchId)) delete next.buds[bid];
   for (const [wid, w] of Object.entries(next.wounds)) if (removedSet.has(w.branchId)) delete next.wounds[wid];
 
-  if (t === 0) {
+  if (t === 0 && tree.branches[b.parentId!]!.dead) {
+    // Deadwood neither bleeds nor buds.
+  } else if (t === 0) {
     const wid = newId(next, 'w');
     next.wounds[wid] = {
       id: wid,
@@ -152,8 +154,75 @@ export function prune(tree: TreeState, id: BranchId, cutT = 0): OpResult {
   return { ok: true, tree: next };
 }
 
+// ---------------------------------------------------------------- deadwood
+
+/** What a stripped branch keeps of its length: the tip breaks away. */
+const JIN_KEEPS = 0.62;
+
+export function canStrip(tree: TreeState, id: BranchId): { ok: true } | { ok: false; reason: string } {
+  const b = tree.branches[id];
+  const sp = SPECIES[tree.species];
+  if (!b) return { ok: false, reason: 'That branch no longer exists.' };
+  if (!sp.deadwood) return { ok: false, reason: `${sp.name} wood rots when it is bared. Junipers, pines and plums turn silver.` };
+  if (b.dead) return { ok: false, reason: 'Already deadwood.' };
+  if (b.kind === 'trunk') {
+    if (b.radius < 0.05) return { ok: false, reason: 'Too slender to carve. Let the trunk thicken first.' };
+    if ((b.shari?.width ?? 0) >= MAX_SHARI) return { ok: false, reason: 'The rest must stay: it is the vein that feeds the crown.' };
+  } else if (b.radius < 0.012) return { ok: false, reason: 'Too thin to last as deadwood. Cut it instead.' };
+  return { ok: true };
+}
+
+/** What stripping a branch would take from the tree. */
+export function previewStrip(tree: TreeState, id: BranchId): PrunePreview {
+  const taken = previewPrune(tree, id, 0);
+  return { ...taken, removed: taken.removed.filter((x) => x !== id), shortened: { id, t: JIN_KEEPS } };
+}
+
+/** Jin: strip a branch of leaves and bark. A bare, broken spike stays for good. */
+export function makeJin(tree: TreeState, id: BranchId): OpResult {
+  const can = canStrip(tree, id);
+  if (!can.ok) return can;
+  const { removed, foliageFraction } = previewStrip(tree, id);
+  const gone = new Set(removed);
+  const next = cloneShallow(tree);
+  // Its stoutest fork, if there is one low enough, stays on as a broken stub.
+  const fork = Object.values(tree.branches)
+    .filter((c) => c.parentId === id && c.attachT < JIN_KEEPS * 0.9 && c.radius > 0.011)
+    .sort((a, b) => b.radius - a.radius)[0];
+  if (fork) gone.delete(fork.id);
+  for (const x of gone) delete next.branches[x];
+  for (const [k, bud] of Object.entries(next.buds)) if (gone.has(bud.branchId) || bud.branchId === id || bud.branchId === fork?.id) delete next.buds[k];
+  for (const [k, w] of Object.entries(next.wounds)) if (gone.has(w.branchId) || w.branchId === id || w.branchId === fork?.id) delete next.wounds[k];
+  shortenInPlace(next, tree, id, JIN_KEEPS, true);
+  const bare = (b: Branch): Branch => ({ ...b, dead: true, foliage: 0, vigor: 0, wire: null, rest: { ...b.shape } });
+  next.branches[id] = bare(next.branches[id]!);
+  if (fork) next.branches[fork.id] = bare({ ...next.branches[fork.id]!, length: Math.max(0.05, fork.length * 0.4) });
+  next.stats.cuts += 1;
+  next.stats.recentFoliageLoss += foliageFraction;
+  return { ok: true, tree: next };
+}
+
+/** Shari: carve a band of bark from the trunk on the side facing `toward`, or widen the one that is there. */
+export function carveShari(tree: TreeState, layout: TreeLayout, id: BranchId, toward: V3): OpResult {
+  const can = canStrip(tree, id);
+  if (!can.ok) return can;
+  const b = tree.branches[id]!;
+  const f = frameAt(layout.get(id)!, 0.5);
+  const shari = b.shari
+    ? { ...b.shari, width: Math.min(MAX_SHARI, b.shari.width + 0.1) }
+    : { roll: Math.atan2(dot(toward, f.b), dot(toward, f.n)), width: 0.2 };
+  return {
+    ok: true,
+    tree: {
+      ...tree,
+      branches: { ...tree.branches, [id]: { ...b, shari } },
+      stats: { ...tree.stats, cuts: tree.stats.cuts + 1, recentFoliageLoss: tree.stats.recentFoliageLoss + 0.05 },
+    },
+  };
+}
+
 /** Shorten branch `id` to fraction t of its length, keeping children's world directions. */
-function shortenInPlace(next: TreeState, prev: TreeState, id: BranchId, t: number): void {
+function shortenInPlace(next: TreeState, prev: TreeState, id: BranchId, t: number, dry = false): void {
   const prevLayout = computeLayout(prev);
   const l = prevLayout.get(id)!;
   const b = next.branches[id]!;
@@ -213,6 +282,7 @@ function shortenInPlace(next: TreeState, prev: TreeState, id: BranchId, t: numbe
   for (const w of Object.values(next.wounds)) {
     if (w.branchId === id) next.wounds[w.id] = { ...w, t: Math.min(1, w.t / t) };
   }
+  if (b.dead || dry) return;
   const wid = newId(next, 'w');
   next.wounds[wid] = { id: wid, branchId: id, t: 1, roll: 0, size: radiusAtT(b, t, nl.r1), day: prev.day, heal: 0 };
   // A shortened tip pushes out new buds just behind the cut.
@@ -259,6 +329,7 @@ export function thickness01(b: Branch): number {
 
 /** How far (radians) a branch may be bent away from its rest direction right now. */
 export function maxBendAngle(tree: TreeState, b: Branch): number {
+  if (b.dead) return 0;
   const flex = SPECIES[tree.species].growth.flexibility;
   const base = lerp(1.7, 0.28, Math.pow(thickness01(b), 0.7)) * (0.55 + 0.45 * flex);
   const wired = b.wire ? 1.45 : 1;
@@ -289,6 +360,7 @@ function shapeAngle(a: Shape, b: Shape): number {
  * magnitude, and maximum deviation from the rest shape.
  */
 export function clampShape(tree: TreeState, b: Branch, want: Shape): { shape: Shape; limited: boolean } {
+  if (b.dead) return { shape: b.shape, limited: true };
   let limited = false;
   const [dMin, dMax] = divergenceLimits(b);
   let s: Shape = { ...want, roll: wrapAngle(want.roll), bendAngle: wrapAngle(want.bendAngle) };
@@ -416,6 +488,7 @@ export function lerpShape(a: Shape, b: Shape, t: number): Shape {
 // ---------------------------------------------------------------- wire
 
 export function canWire(b: Branch): { ok: true } | { ok: false; reason: string } {
+  if (b.dead) return { ok: false, reason: 'Deadwood doesn’t bend.' };
   if (b.radius > MAX_WIRE_RADIUS) return { ok: false, reason: 'Too thick to wire – shape it gradually instead.' };
   return { ok: true };
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { type TreeLayout, bezierTangent } from '../tree/layout';
+import { type TreeLayout, bezierPoint, bezierTangent, radiusAt } from '../tree/layout';
 import { mulberry32, rngFor } from '../tree/rng';
 import { type SpeciesDef, seasonOf, seasonProgress } from '../tree/species';
 import type { BranchId, TreeState } from '../tree/types';
@@ -11,6 +11,8 @@ export { foliageClusters, type FoliageCluster } from '../tree/foliage';
 
 /** Hard cap on instances to protect mobile GPUs. */
 const MAX_INSTANCES = 9000;
+/** Oval leaves are smaller and lighter to draw, so a crown can wear more of them. */
+const MAX_SPRIGS = 13000;
 
 /** Seasonal foliage colour, drifting continuously from each season into the next. */
 export function foliageColor(sp: SpeciesDef, day: number): THREE.Color {
@@ -49,6 +51,14 @@ export function leafLife(sp: SpeciesDef, day: number): LeafLife {
     default:
       return { presence: -1, size: 1, turn: 1, litter: 1 - smoothstep(0, 0.18, p) };
   }
+}
+
+/** Where a flowering tree is in its bloom. Null outside it. */
+export function bloomLife(sp: SpeciesDef, day: number): { open: number; presence: number } | null {
+  const f = sp.foliage.flower;
+  if (!f) return null;
+  const x = ((((day - f.from) % 360) + 360) % 360) / (f.to - f.from);
+  return x > 1.12 ? null : { open: smoothstep(0, 0.3, x), presence: Math.min(1, 1 - (x - 0.62) / 0.36) };
 }
 
 /** 0..1 snow lying on the tree. */
@@ -178,15 +188,106 @@ function mapleLeaf(): THREE.BufferGeometry {
   return g;
 }
 
+let sprigGeo: THREE.BufferGeometry | null = null;
+/** Four small oval leaves on a twig's end, folded a little along the vein. */
+function sprig(): THREE.BufferGeometry {
+  if (sprigGeo) return sprigGeo;
+  const pos: number[] = [];
+  const col: number[] = [];
+  const idx: number[] = [];
+  for (const [turn, len, up] of [[0, 1, 0.02], [1.45, 0.86, 0.14], [-1.5, 0.82, 0.1], [2.9, 0.7, 0.2]] as const) {
+    const at = pos.length / 3;
+    const put = (along: number, side: number, y: number, shade: number) => {
+      const x = 0.06 + along * len;
+      const z = side * len;
+      pos.push(Math.cos(turn) * x - Math.sin(turn) * z, up + y * len, Math.sin(turn) * x + Math.cos(turn) * z);
+      col.push(shade, shade, shade);
+    };
+    // Stalk, vein, tip; then each edge, lifted so the blade is a shallow keel.
+    put(0, 0, 0, 0.78);
+    put(0.5, 0, -0.04, 0.86);
+    put(1, 0, -0.13, 1.12);
+    for (const e of [-1, 1]) {
+      put(0.26, e * 0.25, 0.05, 1);
+      put(0.72, e * 0.25, 0, 1.08);
+    }
+    const [a, v, t, l1, l2, r1, r2] = [at, at + 1, at + 2, at + 3, at + 4, at + 5, at + 6];
+    idx.push(a, v, l1, l1, v, l2, l2, v, t, a, r1, v, r1, r2, v, r2, t, v);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  sprigGeo = g;
+  return g;
+}
+
+const flowers = new Map<string, THREE.BufferGeometry>();
+/** Five rounded petals around a golden heart, opening upward. */
+function blossom(sp: SpeciesDef): THREE.BufferGeometry {
+  const cached = flowers.get(sp.id);
+  if (cached) return cached;
+  const heart = new THREE.Color(sp.foliage.flower!.heart);
+  const round = sp.foliage.flower!.onWood;
+  const pos: number[] = [];
+  const col: number[] = [];
+  const idx: number[] = [];
+  const put = (a: number, d: number, y: number, c: [number, number, number]) => {
+    pos.push(Math.cos(a) * d, y, Math.sin(a) * d);
+    col.push(...c);
+    return pos.length / 3 - 1;
+  };
+  const white = (k: number): [number, number, number] => [k, k, k];
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const base = put(a, 0.08, 0, white(0.72));
+    const mid = put(a, 0.58, 0.2, white(1));
+    // Plum petals are round and overlap; azalea petals are longer and flare back.
+    const rim = round
+      ? [[-0.62, 0.62, 0.2], [-0.4, 0.94, 0.32], [0, 1, 0.34], [0.4, 0.94, 0.32], [0.62, 0.62, 0.2]]
+      : [[-0.5, 0.55, 0.26], [-0.36, 0.88, 0.32], [0, 1.08, 0.22], [0.36, 0.88, 0.32], [0.5, 0.55, 0.26]];
+    let last = base;
+    for (const [da, d, y] of rim) {
+      const n = put(a + da!, d!, y!, white(1.08));
+      idx.push(mid, n, last);
+      last = n;
+    }
+    idx.push(mid, base, last);
+  }
+  // Stamens: a small raised star.
+  const c: [number, number, number] = [heart.r, heart.g, heart.b];
+  const top = put(0, 0, 0.3, c);
+  let prev = put(0, 0.2, 0.14, c);
+  for (let i = 1; i <= 6; i++) {
+    const n = put((i / 6) * Math.PI * 2, i % 2 ? 0.32 : 0.2, i % 2 ? 0.26 : 0.14, c);
+    idx.push(top, n, prev);
+    prev = n;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  flowers.set(sp.id, g);
+  return g;
+}
+
 // --------------------------------------------------------------- meshes
+
+/** One kind of thing drawn many times: leaves, or flowers. */
+interface Layer {
+  mesh: THREE.InstancedMesh;
+  /** Instance → branch mapping, for highlighting. */
+  owners: BranchId[];
+  /** r, g, b per instance. */
+  baseColors: Float32Array;
+}
 
 export interface FoliageMesh {
   object: THREE.Object3D;
-  /** Instance → branch mapping, for highlighting. */
-  owners: BranchId[];
-  meshes: THREE.InstancedMesh[];
-  /** r, g, b per instance. */
-  baseColors: Float32Array;
+  leaves: Layer;
+  flowers: Layer | null;
   dispose(): void;
 }
 
@@ -274,9 +375,9 @@ export function addSnow(m: THREE.Material): void {
 
 const materials = new Map<string, THREE.Material>();
 function foliageMaterial(sp: SpeciesDef): THREE.Material {
-  let m = materials.get(sp.id);
+  let m = materials.get(sp.foliage.kind);
   if (m) return m;
-  if (sp.foliage.kind === 'palmate') {
+  if (sp.foliage.leaf) {
     m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.62, metalness: 0 });
     // Thin leaves transmit light: shade both faces with the upward normal
     // instead of letting back faces go black, and let the sun glow through.
@@ -297,7 +398,7 @@ function foliageMaterial(sp: SpeciesDef): THREE.Material {
     m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
     addWind(m, 0.012, undefined, 1, 1);
   }
-  materials.set(sp.id, m);
+  materials.set(sp.foliage.kind, m);
   return m;
 }
 
@@ -318,11 +419,56 @@ export interface FoliageOptions {
   falling?: boolean;
 }
 
-/** Autumn: gold first, then each leaf's own red. */
-const GOLD_LEAF = new THREE.Color('#dba233');
-const RED_LEAVES = ['#c4402a', '#d9603a', '#b02f2a', '#d97a2f', '#a83a30', '#cf4a2c'].map((c) => new THREE.Color(c));
-const BRONZE = new THREE.Color('#b5673f');
 const LEAVES_PER_CLUSTER = 24;
+const SPRIGS_PER_CLUSTER = 34;
+const MAX_FLOWERS = 2600;
+
+const YAXIS = new THREE.Vector3(0, 1, 0);
+
+/** An instanced mesh to fill, reusing `old` when it is big enough. */
+function layerFor(old: Layer | null | undefined, need: number, growing: boolean, geometry: () => THREE.BufferGeometry, material: THREE.Material, max: number): Layer {
+  if (old && old.mesh.instanceMatrix.count >= need) return { ...old, owners: [] };
+  old?.mesh.dispose();
+  // A time-lapse grows into its mesh: leave headroom so it is allocated once.
+  const capacity = growing ? Math.max(need, Math.min(max, Math.ceil(need * 1.25))) : need;
+  const mesh = new THREE.InstancedMesh(geometry(), material, capacity);
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+  mesh.castShadow = true;
+  // Upper pads shade the ones beneath: the depth that makes tiers read.
+  mesh.receiveShadow = true;
+  return { mesh, owners: [], baseColors: mesh.instanceColor.array as Float32Array };
+}
+
+/** Where one leaf or flower is being put. Shared scratch, so filling thousands allocates nothing. */
+const p = new THREE.Vector3();
+const s = new THREE.Vector3();
+const e = new THREE.Euler();
+const q = new THREE.Quaternion();
+const m4 = new THREE.Matrix4();
+const col = new THREE.Color();
+
+function put(layer: Layer, branch: BranchId, turned = false): void {
+  const n = layer.owners.length;
+  const colors = layer.mesh.instanceColor!.array as Float32Array;
+  if (!turned) q.setFromEuler(e);
+  m4.compose(p, q, s);
+  layer.mesh.setMatrixAt(n, m4);
+  colors[n * 3] = col.r;
+  colors[n * 3 + 1] = col.g;
+  colors[n * 3 + 2] = col.b;
+  layer.owners.push(branch);
+}
+
+function seal(layer: Layer, moving: boolean): void {
+  const { mesh, owners } = layer;
+  mesh.count = owners.length;
+  mesh.instanceColor!.needsUpdate = true;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (moving) mesh.frustumCulled = false;
+  else mesh.computeBoundingSphere();
+  const colors = mesh.instanceColor!.array as Float32Array;
+  layer.baseColors = moving ? colors : colors.slice(0, owners.length * 3);
+}
 
 export function buildFoliage(
   tree: TreeState,
@@ -331,116 +477,196 @@ export function buildFoliage(
   layout: TreeLayout,
   opts: FoliageOptions = {},
 ): FoliageMesh {
+  const { kind, leaf } = sp.foliage;
+  const moving = !!opts.falling;
+  const most = kind === 'oval' ? MAX_SPRIGS : MAX_INSTANCES;
+  const each = clamp(Math.floor(most / Math.max(1, clusters.length)), 1, kind === 'oval' ? SPRIGS_PER_CLUSTER : leaf ? LEAVES_PER_CLUSTER : 3);
+  const leaves = layerFor(
+    opts.reuse?.leaves,
+    Math.max(1, clusters.length * each),
+    moving,
+    () => (kind === 'scale' ? juniperBlob() : kind === 'palmate' ? mapleLeaf() : kind === 'oval' ? sprig() : pineTuft()),
+    foliageMaterial(sp),
+    most,
+  );
+  if (leaf) putLeaves(leaves, tree, clusters, sp, each, opts);
+  else putPads(leaves, tree, clusters, sp, layout, each);
+  seal(leaves, moving);
+
+  let flowers: Layer | null = opts.reuse?.flowers ?? null;
+  const bloom = bloomLife(sp, tree.day);
+  if (bloom && clusters.length) {
+    const many = clamp(Math.floor(MAX_FLOWERS / clusters.length), 1, sp.foliage.flower!.each);
+    flowers = layerFor(flowers, clusters.length * many, moving, () => blossom(sp), foliageMaterial(sp), MAX_FLOWERS);
+    putFlowers(flowers, tree, clusters, sp, layout, many, bloom, opts);
+    seal(flowers, moving);
+  } else if (flowers) flowers.mesh.count = 0;
+
+  const object = new THREE.Group();
+  object.add(leaves.mesh);
+  if (flowers) object.add(flowers.mesh);
+  return {
+    object,
+    leaves,
+    flowers,
+    dispose() {
+      leaves.mesh.dispose();
+      flowers?.mesh.dispose();
+    },
+  };
+}
+
+/** Once a leaf or petal lets go: on its way down, or at rest. False when the wind has taken it. */
+function letGo(down: number, g: LeafGround, luck: { lift: number; tone: number; lands: number; early: number; a: number; roll: number; droop: number }, litter: number): boolean {
+  const { lift, tone, lands, early, a, roll, droop } = luck;
+  const drop = Math.min(1, down);
+  const drift = drop * (0.25 + lands * 0.7);
+  p.x += drift + Math.sin(drop * 8 + tone * 6) * 0.1 * (1 - drop) * drop * 4;
+  p.z += Math.cos(drop * 6 + early * 6) * 0.16 * drop + (early - 0.5) * 0.5 * drop;
+  const inPot = (p.x / g.rx) ** 2 + (p.z / g.rz) ** 2 < 1;
+  const rest = (inPot ? g.soil : g.bench) + 0.012 + lands * 0.012;
+  if (down >= 1) {
+    // Most of the carpet is swept away by the wind; a scatter stays.
+    if (lift > (inPot ? 0.3 : 0.2) * litter) return false;
+    p.y = rest;
+    e.set(roll * 0.5, a * 3, (droop - 0.5) * 0.35, 'YZX');
+  } else {
+    p.y += (rest - p.y) * drop;
+    e.set(e.x + drop * 7 * (roll + 0.7), e.y + drop * 5, e.z + drop * 4, 'YZX');
+  }
+  return true;
+}
+
+function putLeaves(layer: Layer, tree: TreeState, clusters: FoliageCluster[], sp: SpeciesDef, each: number, opts: FoliageOptions): void {
   const day = tree.day;
   const base = foliageColor(sp, day);
   const life = leafLife(sp, day);
-  const kind = sp.foliage.kind;
-  const perCluster = kind === 'palmate' ? LEAVES_PER_CLUSTER : 3;
-  const each = clamp(Math.floor(MAX_INSTANCES / Math.max(1, clusters.length)), 1, perCluster);
-  const need = Math.max(1, clusters.length * each);
-  const reuse = opts.reuse && opts.reuse.meshes[0]!.instanceMatrix.count >= need ? opts.reuse : null;
-  if (opts.reuse && !reuse) opts.reuse.dispose();
-  let mesh: THREE.InstancedMesh;
-  if (reuse) mesh = reuse.meshes[0]!;
-  else {
-    const geo = kind === 'scale' ? juniperBlob() : kind === 'palmate' ? mapleLeaf() : pineTuft();
-    // A time-lapse grows into its mesh: leave headroom so it is allocated once.
-    const capacity = opts.falling ? Math.max(need, Math.min(MAX_INSTANCES, Math.ceil(need * 1.25))) : need;
-    mesh = new THREE.InstancedMesh(geo, foliageMaterial(sp), capacity);
-    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
-    mesh.castShadow = true;
-    // Upper pads shade the ones beneath: the depth that makes tiers read.
-    mesh.receiveShadow = true;
-  }
-  const colors = mesh.instanceColor!.array as Float32Array;
-  const owners: BranchId[] = [];
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const e = new THREE.Euler();
-  const s = new THREE.Vector3();
-  const p = new THREE.Vector3();
-  const col = new THREE.Color();
-  let n = 0;
-  const put = (branch: BranchId) => {
-    q.setFromEuler(e);
-    m.compose(p, q, s);
-    mesh.setMatrixAt(n, m);
-    colors[n * 3] = col.r;
-    colors[n * 3 + 1] = col.g;
-    colors[n * 3 + 2] = col.b;
-    owners.push(branch);
-    n++;
-  };
+  const look = sp.foliage.leaf!;
+  const flush = new THREE.Color(look.flush);
+  const first = new THREE.Color(look.first);
+  const turns = look.turns.map((c) => new THREE.Color(c));
+  // A crown with more twigs than instances to spare wears fewer, larger leaves.
+  const oval = sp.foliage.kind === 'oval';
+  const spare = oval ? clamp(Math.sqrt(SPRIGS_PER_CLUSTER / each), 1, 1.4) : 1;
+  // Maple leaves hang; small leaves are held flat, in layers.
+  const hang = oval ? 0.3 : 1;
   let maxY = 0.5;
-  if (kind === 'palmate') for (const c of clusters) maxY = Math.max(maxY, c.pos[1]);
+  for (const c of clusters) maxY = Math.max(maxY, c.pos[1]);
   for (const c of clusters) {
     const r = rngFor(tree.seed, c.branchId, c.index, 'leaf');
     const owner = tree.branches[c.branchId];
     const vigorTint = owner ? 0.85 + 0.25 * owner.vigor : 1;
-    if (kind === 'palmate') {
-      const reach = c.size * 1.45;
-      const open = clamp(c.size / 0.085, 0.35, 1.15);
-      for (let k = 0; k < each; k++) {
-        // Every leaf draws the same amount of luck whatever the season, so it keeps its place all year.
-        const a = r() * Math.PI * 2;
-        const rad = Math.sqrt(r()) * reach;
-        const lift = r();
-        const droop = r();
-        const roll = r() - 0.5;
-        const scale = r();
-        const tone = r();
-        const holds = r();
-        const lands = r();
-        const early = r();
-        const edge = rad / reach;
-        const sc = 0.128 * (0.72 + 0.5 * scale) * open * life.size;
-        if (sc < 0.002) continue;
-        const cx = Math.cos(a);
-        const cz = Math.sin(a);
-        p.set(c.pos[0] + cx * rad, c.pos[1] + reach * (0.38 * (1 - edge * edge) + (lift - 0.5) * 0.5 - 0.12), c.pos[2] + cz * rad);
-        s.setScalar(sc);
-        // Leaves shingle outward and hang from their stalks.
-        e.set(roll * 0.9, -a + (scale - 0.5) * 1.1, -(0.28 + droop * 0.75 + edge * 0.25), 'YZX');
-
-        // Colour: the sunlit top and the tips turn first.
-        const height = clamp(p.y / maxY, 0, 1);
-        const turned = clamp(life.turn * 2.1 - early * 0.75 - (1 - height) * 0.35, 0, 1);
-        col.copy(base);
-        if (life.size < 1 || day % 360 < 60) col.lerp(BRONZE, (0.08 + 0.3 * early * early) * (1 - smoothstep(20, 60, day % 360)));
-        if (turned > 0) {
-          if (turned < 0.5) col.lerp(GOLD_LEAF, turned * 2);
-          else col.copy(GOLD_LEAF).lerp(RED_LEAVES[Math.floor(tone * RED_LEAVES.length)]!, (turned - 0.5) * 2);
-        }
-        col.multiplyScalar((0.74 + tone * 0.34) * vigorTint * (0.86 + 0.18 * (1 - edge) + 0.1 * lift));
-
-        // Leaf fall: each leaf lets go at its own moment.
-        if (holds > life.presence) {
-          const down = opts.falling ? (holds - life.presence) / 0.13 : 1;
-          const g = opts.ground;
-          if (!g) continue;
-          const drop = Math.min(1, down);
-          const drift = drop * (0.25 + lands * 0.7);
-          p.x += drift + Math.sin(drop * 8 + tone * 6) * 0.1 * (1 - drop) * drop * 4;
-          p.z += Math.cos(drop * 6 + early * 6) * 0.16 * drop + (early - 0.5) * 0.5 * drop;
-          const inPot = (p.x / g.rx) ** 2 + (p.z / g.rz) ** 2 < 1;
-          const rest = (inPot ? g.soil : g.bench) + 0.012 + lands * 0.012;
-          if (down >= 1) {
-            // Most of the carpet is swept away by the wind; a scatter stays.
-            if (lift > (inPot ? 0.3 : 0.2) * life.litter) continue;
-            p.y = rest;
-            e.set(roll * 0.5, a * 3, (droop - 0.5) * 0.35, 'YZX');
-          } else {
-            p.y += (rest - p.y) * drop;
-            e.set(e.x + drop * 7 * (roll + 0.7), e.y + drop * 5, e.z + drop * 4, 'YZX');
-          }
-          s.setScalar(sc * 0.92);
-        }
-        put(c.branchId);
-      }
-      continue;
-    }
+    const reach = c.size * 1.45;
+    const open = clamp(c.size / 0.085, 0.35, 1.15);
     for (let k = 0; k < each; k++) {
-      if (kind === 'scale') {
+      // Every leaf draws the same amount of luck whatever the season, so it keeps its place all year.
+      const a = r() * Math.PI * 2;
+      const rad = Math.sqrt(r()) * reach;
+      const lift = r();
+      const droop = r();
+      const roll = r() - 0.5;
+      const scale = r();
+      const tone = r();
+      const holds = r();
+      const lands = r();
+      const early = r();
+      const edge = rad / reach;
+      const sc = look.size * spare * (0.72 + 0.5 * scale) * open * life.size;
+      if (sc < 0.002) continue;
+      const cx = Math.cos(a);
+      const cz = Math.sin(a);
+      p.set(c.pos[0] + cx * rad, c.pos[1] + reach * (0.38 * (1 - edge * edge) + (lift - 0.5) * 0.5 - 0.12), c.pos[2] + cz * rad);
+      s.setScalar(sc);
+      // Leaves shingle outward and hang from their stalks.
+      e.set(roll * 0.9, -a + (scale - 0.5) * 1.1, -(0.28 + droop * 0.75 + edge * 0.25) * hang, 'YZX');
+
+      // Colour: the sunlit top and the tips turn first.
+      const height = clamp(p.y / maxY, 0, 1);
+      const turned = clamp(life.turn * 2.1 - early * 0.75 - (1 - height) * 0.35, 0, 1);
+      col.copy(base);
+      if (life.size < 1 || day % 360 < 60) col.lerp(flush, (0.08 + 0.3 * early * early) * (1 - smoothstep(20, 60, day % 360)));
+      if (turned > 0) {
+        if (turned < 0.5) col.lerp(first, turned * 2);
+        else col.copy(first).lerp(turns[Math.floor(tone * turns.length)]!, (turned - 0.5) * 2);
+      }
+      col.multiplyScalar((0.74 + tone * 0.34) * vigorTint * (0.86 + 0.18 * (1 - edge) + 0.1 * lift));
+
+      // Leaf fall: each leaf lets go at its own moment.
+      if (holds > life.presence) {
+        if (!opts.ground) continue;
+        if (!letGo(opts.falling ? (holds - life.presence) / 0.13 : 1, opts.ground, { lift, tone, lands, early, a, roll, droop }, life.litter)) continue;
+        s.setScalar(sc * 0.92);
+      }
+      put(layer, c.branchId);
+    }
+  }
+}
+
+/** Blossom: along the bare twigs of a plum, over the leaves of an azalea. */
+function putFlowers(layer: Layer, tree: TreeState, clusters: FoliageCluster[], sp: SpeciesDef, layout: TreeLayout, each: number, life: { open: number; presence: number }, opts: FoliageOptions): void {
+  const f = sp.foliage.flower!;
+  const petals = f.petals.map((c) => new THREE.Color(c));
+  const out = new THREE.Vector3();
+  for (const c of clusters) {
+    const r = rngFor(tree.seed, c.branchId, c.index, 'flower');
+    const l = layout.get(c.branchId);
+    const b = tree.branches[c.branchId];
+    if (!l || !b) continue;
+    for (let k = 0; k < each; k++) {
+      const a = r() * Math.PI * 2;
+      const along = r();
+      const lift = r();
+      const tone = r();
+      const lands = r();
+      const early = r();
+      const holds = r();
+      const tilt = r() - 0.5;
+      // Not every bud opens, and never all on the same day.
+      if (early > 0.35 + 0.65 * b.foliage) continue;
+      const opened = smoothstep(early * 0.45, early * 0.45 + 0.55, life.open);
+      const sc = f.size * (0.8 + 0.35 * tone) * (0.26 + 0.74 * opened);
+      if (life.open <= early * 0.2) continue;
+      if (f.onWood) {
+        const t = 0.12 + 0.88 * along;
+        const at = bezierPoint(l, t);
+        const tan = bezierTangent(l, t);
+        out.set(Math.cos(a), 0.25 + 0.75 * lift, Math.sin(a));
+        // Square to the twig, so the flower sits on its bark.
+        const d = out.x * tan[0] + out.y * tan[1] + out.z * tan[2];
+        out.set(out.x - tan[0] * d, out.y - tan[1] * d, out.z - tan[2] * d).normalize();
+        p.set(at[0], at[1], at[2]).addScaledVector(out, radiusAt(l, t) + sc * 0.25);
+      } else {
+        const reach = c.size * 1.5;
+        const rad = Math.sqrt(along) * reach;
+        p.set(c.pos[0] + Math.cos(a) * rad, c.pos[1] + reach * (0.62 - 0.45 * along + 0.2 * lift), c.pos[2] + Math.sin(a) * rad);
+        out.set(Math.cos(a) * along * 1.1 + tilt * 0.4, 1, Math.sin(a) * along * 1.1).normalize();
+      }
+      s.set(sc, sc * (1.9 - 0.9 * opened), sc);
+      col.copy(petals[Math.floor(tone * petals.length)]!).multiplyScalar(0.92 + 0.12 * lift);
+      if (holds > life.presence) {
+        if (!opts.ground) continue;
+        e.set(0, a, 0, 'YZX');
+        if (!letGo(opts.falling ? (holds - life.presence) / 0.13 : 1, opts.ground, { lift, tone, lands, early, a, roll: tilt, droop: along }, clamp(1 + life.presence * 2, 0, 1))) continue;
+        s.setScalar(sc * 0.75);
+        put(layer, c.branchId);
+        continue;
+      }
+      q.setFromUnitVectors(YAXIS, out);
+      put(layer, c.branchId, true);
+    }
+  }
+}
+
+/** Juniper clouds and pine tufts. */
+function putPads(layer: Layer, tree: TreeState, clusters: FoliageCluster[], sp: SpeciesDef, layout: TreeLayout, each: number): void {
+  const base = foliageColor(sp, tree.day);
+  const scaled = sp.foliage.kind === 'scale';
+  for (const c of clusters) {
+    const r = rngFor(tree.seed, c.branchId, c.index, 'leaf');
+    const owner = tree.branches[c.branchId];
+    const vigorTint = owner ? 0.85 + 0.25 * owner.vigor : 1;
+    for (let k = 0; k < each; k++) {
+      if (scaled) {
         p.set(c.pos[0] + (r() - 0.5) * c.size * 1.3, c.pos[1] + (r() - 0.5) * c.size * 0.35, c.pos[2] + (r() - 0.5) * c.size * 1.3);
         const sc = c.size * (0.7 + r() * 0.45);
         s.set(sc * (1.05 + r() * 0.3), sc, sc * (1.05 + r() * 0.3));
@@ -455,38 +681,26 @@ export function buildFoliage(
       }
       col.copy(base);
       // Inner and lower parts of a pad sit in its own shade.
-      if (kind === 'scale') col.multiplyScalar(0.82 + 0.3 * clamp((p.y - c.pos[1]) / c.size + 0.5, 0, 1));
+      if (scaled) col.multiplyScalar(0.82 + 0.3 * clamp((p.y - c.pos[1]) / c.size + 0.5, 0, 1));
       col.multiplyScalar((0.82 + r() * 0.3) * vigorTint);
-      put(c.branchId);
+      put(layer, c.branchId);
     }
   }
-  mesh.count = n;
-  mesh.instanceColor!.needsUpdate = true;
-  mesh.instanceMatrix.needsUpdate = true;
-  if (opts.falling) mesh.frustumCulled = false;
-  else mesh.computeBoundingSphere();
-  return {
-    object: mesh,
-    owners,
-    meshes: [mesh],
-    baseColors: opts.falling ? colors : colors.slice(0, n * 3),
-    dispose() {
-      mesh.dispose();
-    },
-  };
 }
 
 /** Recolour instances owned by highlighted branches. */
 export function highlightFoliage(f: FoliageMesh, ids: Set<BranchId> | null, color: THREE.Color, mix: number): void {
-  const attr = f.meshes[0]?.instanceColor;
-  if (!attr) return;
-  const out = attr.array as Float32Array;
-  for (let i = 0; i < f.owners.length; i++) {
-    const k = ids && ids.has(f.owners[i]!) ? mix : 0;
-    const j = i * 3;
-    out[j] = f.baseColors[j]! * (1 - k) + color.r * k;
-    out[j + 1] = f.baseColors[j + 1]! * (1 - k) + color.g * k;
-    out[j + 2] = f.baseColors[j + 2]! * (1 - k) + color.b * k;
+  for (const layer of [f.leaves, f.flowers]) {
+    if (!layer) continue;
+    const { mesh, owners, baseColors } = layer;
+    const out = mesh.instanceColor!.array as Float32Array;
+    for (let i = 0; i < owners.length; i++) {
+      const k = ids && ids.has(owners[i]!) ? mix : 0;
+      const j = i * 3;
+      out[j] = baseColors[j]! * (1 - k) + color.r * k;
+      out[j + 1] = baseColors[j + 1]! * (1 - k) + color.g * k;
+      out[j + 2] = baseColors[j + 2]! * (1 - k) + color.b * k;
+    }
+    mesh.instanceColor!.needsUpdate = true;
   }
-  attr.needsUpdate = true;
 }

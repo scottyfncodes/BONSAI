@@ -74,6 +74,27 @@ export function barkTexture(sp: SpeciesDef): THREE.Texture {
           }
         }
       }
+    } else if (sp.bark.pattern === 'flaking') {
+      // Thin scales lifting away from paler bark (elm).
+      for (let i = 0; i < 260; i++) {
+        const x = r() * size;
+        const y = r() * size;
+        const w = 7 + r() * 20;
+        const h = 6 + r() * 16;
+        const s = i % 4 === 0 ? 225 + r() * 30 : 120 + r() * 70;
+        for (const dx of [-size, 0, size]) {
+          for (const dy of [-size, 0, size]) {
+            g.fillStyle = 'rgba(70,70,70,0.35)';
+            g.beginPath();
+            g.ellipse(x + dx + 1.5, y + dy + 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+            g.fill();
+            g.fillStyle = `rgb(${s},${s},${s})`;
+            g.beginPath();
+            g.ellipse(x + dx, y + dy, w / 2, h / 2, 0, 0, Math.PI * 2);
+            g.fill();
+          }
+        }
+      }
     } else {
       // Smooth bark with faint horizontal lenticels (maple).
       for (let i = 0; i < 900; i++) {

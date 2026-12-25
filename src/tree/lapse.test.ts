@@ -88,9 +88,9 @@ describe('the year in leaves, snow and light', () => {
     const layout = computeLayout(tree);
     const bench = -0.7;
     const f = buildFoliage(tree, foliageClusters(tree, layout, maple), maple, layout, { falling: true, ground: { bench, soil: 0.07, rx: 0.8, rz: 0.5 } });
-    const at = f.meshes[0]!.instanceMatrix.array;
-    expect(f.owners.length).toBeGreaterThan(0);
-    for (let i = 0; i < f.owners.length; i++) expect(at[i * 16 + 13]).toBeLessThan(0.12);
+    const at = f.leaves.mesh.instanceMatrix.array;
+    expect(f.leaves.owners.length).toBeGreaterThan(0);
+    for (let i = 0; i < f.leaves.owners.length; i++) expect(at[i * 16 + 13]).toBeLessThan(0.12);
   });
 
   it('brings the sun back to the studio light after whole days', () => {

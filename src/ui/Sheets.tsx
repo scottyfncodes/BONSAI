@@ -100,8 +100,8 @@ function SheetBody({ sheet }: { sheet: NonNullable<Sheet> }) {
   }
 }
 
-const SPECIES_TINT: Record<SpeciesId, string> = { juniper: '#e5ead6', maple: '#f7ddd5', pine: '#dfe5dc' };
-const SPECIES_INK: Record<SpeciesId, string> = { juniper: '#5d7838', maple: '#cf472d', pine: '#3c5124' };
+const SPECIES_TINT: Record<SpeciesId, string> = { juniper: '#e5ead6', maple: '#f7ddd5', pine: '#dfe5dc', elm: '#f3ead0', plum: '#fae3e6', azalea: '#f9dbe6' };
+const SPECIES_INK: Record<SpeciesId, string> = { juniper: '#5d7838', maple: '#cf472d', pine: '#3c5124', elm: '#9a7a22', plum: '#b5405a', azalea: '#cf4a7e' };
 
 function SpeciesPicker({ species, onPick }: { species: SpeciesId; onPick: (id: SpeciesId) => void }) {
   return (
