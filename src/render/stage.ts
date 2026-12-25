@@ -915,7 +915,6 @@ export class Stage {
     const spinAxis = new THREE.Vector3(-out.z, 0, out.x).normalize();
     let age = 0;
     const floorY = this.ground.position.y + 0.1;
-    const foliageMats = fol ? fol.meshes.map((m) => m.material as THREE.Material) : [];
     this.effects.push({
       update: (dt) => {
         age += dt;
@@ -934,7 +933,6 @@ export class Stage {
           geo.dispose();
           mat.dispose();
           fol?.dispose();
-          void foliageMats;
           return false;
         }
         return true;

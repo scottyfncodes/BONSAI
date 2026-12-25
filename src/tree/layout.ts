@@ -88,6 +88,9 @@ export function placeBranch(
 }
 
 export function tipRadius(b: Branch, children: Branch[]): number {
+  // A trunk runs on into its next piece without a step.
+  const on = b.kind === 'trunk' ? children.find((c) => c.kind === 'trunk' && c.attachT > 0.99) : undefined;
+  if (on) return Math.min(b.radius, on.radius);
   let r = b.radius * (b.kind === 'trunk' ? 0.62 : 0.42);
   for (const c of children) {
     if (c.attachT > 0.9) r = Math.max(r, c.radius * (c.kind === 'trunk' ? 1.02 : 0.9));

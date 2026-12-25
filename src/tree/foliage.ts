@@ -23,7 +23,7 @@ export interface FoliageCluster {
  */
 export function foliageClusters(tree: TreeState, layout: TreeLayout, sp: SpeciesDef, grown: TreeState = tree): FoliageCluster[] {
   const out: FoliageCluster[] = [];
-  const perLen = sp.foliage.kind === 'scale' ? 9 : sp.foliage.kind === 'palmate' ? 7 : 6;
+  const perLen = sp.foliage.kind === 'scale' ? 9 : sp.foliage.leaf ? 7 : 6;
   for (const b of Object.values(tree.branches)) {
     const full = grown.branches[b.id] ?? b;
     if (full.foliage < 0.03) continue;

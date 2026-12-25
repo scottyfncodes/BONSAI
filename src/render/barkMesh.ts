@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { type BranchLayout, type TreeLayout, bezierPoint, bezierTangent } from '../tree/layout';
+import { type BranchLayout, type TreeLayout, bezierPoint, bezierTangent, frameAt } from '../tree/layout';
 import { rngFor } from '../tree/rng';
 import type { SpeciesDef } from '../tree/species';
 import type { BranchId, TreeState } from '../tree/types';
-import { type Frame, type V3, clamp, transportFrame } from '../tree/vec';
+import { type Frame, type V3, clamp, dot, smoothstep, transportFrame } from '../tree/vec';
 
 export interface BarkOptions {
   /** Only include these branches (default: all). */
@@ -77,6 +77,17 @@ function trigTable(radial: number) {
 /** Bleached, sun-silvered deadwood. */
 const SHARI = new THREE.Color('#e3dccf');
 
+/** One ring of a tube. */
+interface Ring {
+  p: V3;
+  tan: V3;
+  r: number;
+  /** 0..1 how far the whole ring is deadwood (jin). */
+  dead?: number;
+  /** A band carved on this side of the trunk; `half` is half its width in radians. */
+  carved?: { dir: V3; half: number };
+}
+
 const crossV = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 interface Piece {
@@ -140,7 +151,7 @@ export function buildBarkGeometry(
   const base = new THREE.Color(sp.bark.base);
   const dark = new THREE.Color(sp.bark.dark);
   const light = new THREE.Color(sp.bark.light);
-  const young = new THREE.Color(sp.id === 'maple' ? '#8f8a5a' : sp.id === 'pine' ? '#8a6f52' : '#8a5a40');
+  const young = new THREE.Color(sp.bark.young);
   const [inflMul, inflAdd] = opts.inflate ?? [1, 0];
 
   for (const strand of buildStrands(tree, layout, opts)) {
@@ -158,12 +169,14 @@ export function buildBarkGeometry(
         : 0;
 
     // Sample points along the whole strand.
-    const samples: { p: V3; tan: V3; r: number; tc: number }[] = [];
+    const samples: Ring[] = [];
+    const bared = strand.map((x) => (opts.plain ? undefined : tree.branches[x.id]!.shari));
     strand.forEach((piece, pi) => {
       const b = tree.branches[piece.id]!;
+      const shari = bared[pi];
       const l = layout.get(piece.id)!;
       const t0 = pi === 0 ? piece.t0 - back : piece.t0;
-      const rings = clamp(Math.ceil((b.length * (piece.t1 - t0)) / (q === 'low' ? 0.12 : 0.07)) + 2, 3, 18);
+      const rings = clamp(Math.ceil((b.length * (piece.t1 - t0)) / (q === 'low' ? 0.12 : shari || b.dead ? 0.035 : 0.07)) + 2, 3, shari || b.dead ? 32 : 18);
       for (let i = pi === 0 ? 0 : 1; i <= rings; i++) {
         const t = t0 + ((piece.t1 - t0) * i) / rings;
         const tc = clamp(t, 0, 1);
@@ -180,11 +193,30 @@ export function buildBarkGeometry(
           const nt = bezierTangent(nl, 0);
           tan = norm3([tan[0] + nt[0], tan[1] + nt[1], tan[2] + nt[2]]);
         }
-        samples.push({ p: pointAt(l, t), tan, r: r * inflMul + inflAdd, tc });
+        const ring: Ring = { p: pointAt(l, t), tan, r: r * inflMul + inflAdd };
+        if (b.dead) {
+          // Living bark ends at a collar; past it the wood narrows to a broken, wandering point.
+          ring.dead = smoothstep(0.02, 0.14, tc);
+          ring.r = ((l.r0 * (0.92 * Math.pow(1 - tc, 0.75) + 0.06)) * (1 + 0.12 * Math.sin(s * 60 + b.attachT * 40))) * inflMul + inflAdd;
+          const f = frameAt(l, tc);
+          const stray = l.r0 * 0.55 * tc * Math.sin(s * 34 + b.attachT * 50);
+          ring.p = [ring.p[0] + f.n[0] * stray, ring.p[1] + f.n[1] * stray, ring.p[2] + f.n[2] * stray];
+        }
+        if (shari) {
+          const f = frameAt(l, tc);
+          // The grain turns as it climbs, and the band runs out where the next piece of trunk is whole.
+          const a = shari.roll + (tc - 0.5) * 0.7;
+          const fade = (bared[pi - 1] || pi === 0 ? 1 : smoothstep(0, 0.35, tc)) * (bared[pi + 1] ? 1 : 1 - smoothstep(0.55, 1, tc));
+          ring.carved = {
+            dir: [f.n[0] * Math.cos(a) + f.b[0] * Math.sin(a), f.n[1] * Math.cos(a) + f.b[1] * Math.sin(a), f.n[2] * Math.cos(a) + f.b[2] * Math.sin(a)],
+            half: shari.width * Math.PI * fade,
+          };
+        }
+        samples.push(ring);
       }
     });
 
-    const radial = radialSegments(fl.r0, q);
+    const radial = bared.some(Boolean) && q === 'high' ? 36 : first.dead ? Math.max(8, radialSegments(fl.r0, q)) : radialSegments(fl.r0, q);
     const uRepeat = Math.max(1, Math.round((Math.PI * 2 * fl.r0) / 0.22));
     const rng = rngFor(tree.seed, first.id, 'bark');
     const tone = rng();
@@ -214,7 +246,7 @@ export function buildBarkGeometry(
       const len = Math.min(r0 * (1.1 + rng() * 0.9), 0.36);
       const rs = r0 * (0.32 + rng() * 0.16);
       const wiggle = (rng() - 0.5) * 0.5;
-      const pts: { p: V3; tan: V3; r: number; tc: number }[] = [];
+      const pts: Ring[] = [];
       const N = q === 'low' ? 6 : 10;
       for (let k = 0; k <= N; k++) {
         const t = k / N;
@@ -224,7 +256,7 @@ export function buildBarkGeometry(
         const z = Math.sin(az + bend) * d;
         // Rise slightly where the root leaves the trunk, then dive into the soil.
         const y = 0.05 * (1 - t) - 0.09 * t * t + 0.012;
-        pts.push({ p: [x, y, z], tan: [0, 0, 0], r: (rs * Math.pow(1 - t, 1.2) + 0.004) * inflMul + inflAdd, tc: t });
+        pts.push({ p: [x, y, z], tan: [0, 0, 0], r: (rs * Math.pow(1 - t, 1.2) + 0.004) * inflMul + inflAdd });
       }
       for (let k = 0; k <= N; k++) {
         const a2 = pts[Math.max(0, k - 1)]!.p;
@@ -240,7 +272,7 @@ export function buildBarkGeometry(
 
   /** Append one tapered tube following `samples` (parallel-transported rings, capped tip). */
   function emitTube(
-    samples: { p: V3; tan: V3; r: number }[],
+    samples: Ring[],
     startFrame: Frame,
     radial: number,
     uRepeat: number,
@@ -270,6 +302,9 @@ export function buildBarkGeometry(
       const v = arc / 0.35;
       const shariCenter = shari ? shari.a0 + arc * shari.twist : 0;
       const shariHalf = shari ? shari.width * (1 - frac * 0.55) : 0;
+      const cut = smp.carved && smp.carved.half > 0.02 ? smp.carved : null;
+      const cutAt = cut ? Math.atan2(dot(cut.dir, frame.b), dot(cut.dir, frame.n)) : 0;
+      const cutHalf = cut ? cut.half * (1 + 0.1 * Math.sin(arc * 17) + 0.07 * Math.sin(arc * 41)) : 0;
       for (let j = 0; j <= radial; j++) {
         const ca = cosT[j]!;
         const sa = sinT[j]!;
@@ -279,20 +314,26 @@ export function buildBarkGeometry(
         const ang = (j / radial) * Math.PI * 2;
         // A little irregularity on thick wood so it isn't a perfect cylinder.
         let r = wobbleSeed !== null ? smp.r * (1 + 0.07 * Math.sin(ang * 3 + arc * 5.3 + wobbleSeed) * ageTone) : smp.r;
-        let k = 0;
+        let k = smp.dead ?? 0;
         if (shari) {
-          let d = Math.abs(((ang - shariCenter) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-          if (d > Math.PI) d = Math.PI * 2 - d;
-          k = clamp((shariHalf - d) / (shariHalf * 0.35), 0, 1);
+          k = clamp((shariHalf - between(ang, shariCenter)) / (shariHalf * 0.35), 0, 1);
           // Deadwood is carved slightly below the living bark.
           r *= 1 - 0.06 * k;
+        }
+        if (cut) {
+          const d = between(ang, cutAt);
+          const bare = clamp((cutHalf - d) / 0.1, 0, 1);
+          // Sunken wood, and the living bark rolling over its edge.
+          r *= 1 - 0.1 * bare + 0.07 * Math.exp(-(((d - cutHalf - 0.12) / 0.13) ** 2));
+          k = Math.max(k, bare);
         }
         positions.push3(px + nx * r, py + ny * r, pz + nz * r);
         normals.push3(nx, ny, nz);
         uvs.push2((j / radial) * uRepeat, v);
         if (!opts.plain) {
           if (k > 0) {
-            const g = 0.82 + 0.1 * Math.sin(arc * 9 + ang * 2);
+            // Bleached well past the bark's own tone, streaked along the grain.
+            const g = 0.94 + 0.16 * Math.sin(ang * 11 + Math.sin(arc * 7) * 1.5);
             colors.push3(cr + (SHARI.r * g - cr) * k, cg + (SHARI.g * g - cg) * k, cb + (SHARI.b * g - cb) * k);
           } else colors.push3(cr, cg, cb);
         }
@@ -313,7 +354,10 @@ export function buildBarkGeometry(
     positions.push3(last.p[0] + last.tan[0] * last.r * 0.6, last.p[1] + last.tan[1] * last.r * 0.6, last.p[2] + last.tan[2] * last.r * 0.6);
     normals.push3(last.tan[0], last.tan[1], last.tan[2]);
     uvs.push2(0, arc / 0.35);
-    if (!opts.plain) colors.push3(col.r, col.g, col.b);
+    if (!opts.plain) {
+      const c = last.dead ? SHARI : col;
+      colors.push3(c.r, c.g, c.b);
+    }
     const lastRing = startIndex + rings * (radial + 1);
     for (let j = 0; j < radial; j++) indices.push3(lastRing + j, lastRing + j + 1, capIdx);
   }
@@ -326,6 +370,12 @@ export function buildBarkGeometry(
   g.setIndex(new THREE.BufferAttribute(indices.view(), 1));
   g.computeBoundingSphere();
   return g;
+}
+
+/** Angle between two directions around a ring, 0..π. */
+function between(a: number, b: number): number {
+  const d = (((a - b) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  return d > Math.PI ? Math.PI * 2 - d : d;
 }
 
 function norm3(v: V3): V3 {

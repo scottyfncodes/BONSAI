@@ -27,7 +27,7 @@ export function timeLeft(week: number, now = Date.now()): string {
 export const WEEKLY_DAYS = 3 * 360;
 
 /** The day every sapling starts on, as createRecord plants it. */
-const START_DAY = 20;
+export const START_DAY = 20;
 
 /** A tree on the bench that belongs to a week. */
 export interface WeeklyLink {
@@ -53,7 +53,7 @@ export interface WeeklyTree {
   character: string;
 }
 
-const SPECIES_TURN: SpeciesId[] = ['pine', 'maple', 'juniper'];
+const SPECIES_TURN: SpeciesId[] = ['pine', 'plum', 'maple', 'elm', 'azalea', 'juniper'];
 const PRESET_TURN: { preset: SaplingPreset; character: string }[] = [
   { preset: 'nursery', character: 'Bushy nursery stock. The tree is in there somewhere' },
   { preset: 'windswept', character: 'It has been leaning into the wind all its life' },

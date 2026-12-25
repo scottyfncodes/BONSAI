@@ -1,4 +1,4 @@
-import { MAX_BRANCHES, type Branch, type TreeState } from './types';
+import { MAX_BRANCHES, MAX_SHARI, type Branch, type TreeState } from './types';
 import { SPECIES_IDS } from './species';
 
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
@@ -37,6 +37,10 @@ export function validateTree(x: unknown): string[] {
     if (!isNum(b.foliage) || !isNum(b.vigor) || !isNum(b.bornDay)) errs.push(`branch ${id} bad growth fields`);
     if (b.wire !== null && !(isObj(b.wire) && isNum(b.wire.set) && isNum(b.wire.appliedDay) && isNum(b.wire.bite))) {
       errs.push(`branch ${id} bad wire`);
+    }
+    if (b.dead !== undefined && typeof b.dead !== 'boolean') errs.push(`branch ${id} bad deadwood`);
+    if (b.shari !== undefined && !(isObj(b.shari) && isNum(b.shari.roll) && isNum(b.shari.width) && b.shari.width >= 0 && b.shari.width <= MAX_SHARI)) {
+      errs.push(`branch ${id} bad shari`);
     }
     if (b.parentId === null) roots++;
     else if (typeof b.parentId !== 'string' || !branches[b.parentId]) errs.push(`branch ${id} orphaned`);

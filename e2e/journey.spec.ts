@@ -464,3 +464,30 @@ test('a life film remembers cuts, forgets what was undone, and saves as a video'
   expect(seconds).toBeGreaterThan(4);
   expect(seconds).toBeLessThan(16);
 });
+
+test('deadwood: carve the trunk, strip a branch, and both are there after a reload', async ({ page }) => {
+  await open(page);
+  // First in line is the trunk itself.
+  await page.getByRole('button', { name: 'Select next branch' }).click();
+  await expect(page.getByTestId('strip-button')).toHaveText('Carve shari');
+  await page.getByTestId('strip-button').click();
+  await expect(page.getByTestId('panel-prune')).toContainText('wider');
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Deselect branch' }).click();
+    await page.getByRole('button', { name: 'Select previous branch' }).click();
+    const parent = page.getByRole('button', { name: 'Select parent branch' });
+    while (!/Primary/.test((await page.locator('.panel-title').textContent())!)) await parent.click();
+    await expect(page.getByTestId('strip-button')).toHaveText('Make jin', { timeout: 500 });
+  }).toPass();
+  await page.getByTestId('strip-button').click();
+  await expect(page.getByTestId('panel-prune')).toContainText('Jin');
+  const bared = async () => {
+    const t = (await savedActive(page))!.tree as TreeState;
+    const all = Object.values(t.branches);
+    return [all.filter((b) => b.shari).length, all.filter((b) => b.dead).length > 0];
+  };
+  await expect.poll(bared).toEqual([1, true]);
+  await page.reload();
+  await expect(page.getByTestId('viewport').locator('canvas')).toBeVisible();
+  expect(await bared()).toEqual([1, true]);
+});

@@ -16,7 +16,7 @@ npm run lint && npm run typecheck && npm run build
 
 ## Architecture
 
-Static, local-first web app: **Vite + React + TypeScript (strict) + three.js**. No backend, no database, no environment variables.
+Static, local-first web app: **Vite + React + TypeScript (strict) + three.js**. Everything runs in the browser; the one server function is the shared gallery (see Tree of the week).
 
 ```
 src/tree/     Pure tree core – no renderer, no DOM. Fully unit-tested.
@@ -53,6 +53,12 @@ Key design decisions:
 - **Season**: spring petals, summer motes, autumn leaves and winter snow drift past. A painted moss carpet grows in the soil.
 - **Time**: growth is saved at once, then played as a time-lapse: suns cross the sky, shoots extend, maples turn and drop their leaves, snow settles. Tap or Skip ends it; reduced motion never starts it.
 - **Restraint**: ambient motion renders at about 30 fps, pauses whenever the Studio is hidden, and is off under reduced-motion or via Settings → Living motion. The shadow map only redraws when the tree or pot changes.
+
+## Species and deadwood
+
+Six species (`src/tree/species.ts`), each with its own growth, bark, foliage and year: juniper, black pine, Japanese maple, Chinese elm, flowering plum (blossoms on bare wood in late winter) and satsuki azalea (flowers over its leaves in early summer).
+
+Junipers, pines and plums take deadwood. A branch can be stripped to a **jin**, and the trunk carved with **shari** on the side facing the viewer. Bared wood never grows, bends or heals again, and half the trunk always stays alive to feed the crown.
 
 ## Judging
 

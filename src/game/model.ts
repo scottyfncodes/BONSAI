@@ -87,11 +87,21 @@ export const PRESET_AGE: Record<SaplingPreset, number> = {
   literati: 12,
 };
 
+/** The pot each species arrives in. */
+const FIRST_POT: Record<SpeciesId, Pick<PotStyle, 'shape' | 'colorId'>> = {
+  juniper: { shape: 'rectangle', colorId: 'clay' },
+  pine: { shape: 'rectangle', colorId: 'clay' },
+  maple: { shape: 'oval', colorId: 'cream' },
+  elm: { shape: 'oval', colorId: 'celadon' },
+  plum: { shape: 'round', colorId: 'stone' },
+  azalea: { shape: 'oval', colorId: 'cream' },
+};
+
 const NAMES = ['Kumo', 'Hoshi', 'Yūgen', 'Kaze', 'Shizuka', 'Tsuki', 'Hikari', 'Mori', 'Sora', 'Aki', 'Fuyu', 'Haru'];
 
 export function suggestName(seed: number, species: SpeciesId): string {
   const base = NAMES[seed % NAMES.length]!;
-  return `${base} ${species === 'juniper' ? 'Juniper' : species === 'maple' ? 'Maple' : 'Pine'}`;
+  return `${base} ${SPECIES[species].short}`;
 }
 
 export function newId(): string {
@@ -122,7 +132,7 @@ export function createRecord(opts: {
     baseAgeYears: PRESET_AGE[preset],
     work: {
       tree: generateSapling(opts.species, seed, preset),
-      pot: opts.pot ?? { ...DEFAULT_POT, colorId: opts.species === 'maple' ? 'cream' : 'clay', shape: opts.species === 'maple' ? 'oval' : 'rectangle' },
+      pot: opts.pot ?? { ...DEFAULT_POT, ...FIRST_POT[opts.species] },
       surface: { ...DEFAULT_SURFACE, stones: [] },
     },
     care: { ...DEFAULT_CARE },
@@ -246,6 +256,7 @@ export function speciesName(id: SpeciesId): string {
 
 /** Plain-language name for a branch's role in the tree. */
 export function branchLabel(tree: TreeState, b: Branch): string {
+  if (b.dead) return 'Jin';
   if (b.kind === 'trunk') return b.parentId === null ? 'Trunk base' : 'Trunk (leader)';
   let depth = 0;
   let cur: Branch | undefined = b;

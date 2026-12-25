@@ -1,9 +1,10 @@
 import { advance } from '../tree/growth';
 import { type TreeLayout, computeLayout, layoutBounds } from '../tree/layout';
 import { prune } from '../tree/ops';
+import { SPECIES, YEAR_DAYS } from '../tree/species';
 import type { TreeState } from '../tree/types';
 import type { Workpiece } from './model';
-import { type NamePick, WEEKLY_DAYS, weeklySapling, weeklyTree } from './weekly';
+import { type NamePick, START_DAY, WEEKLY_DAYS, weeklySapling, weeklyTree } from './weekly';
 import { DEFAULT_SURFACE, type PotStyle } from './pots';
 
 /**
@@ -88,8 +89,9 @@ export function houseTree(week: number, index: number): { name: NamePick; work: 
   const hand = HANDS[index % HANDS.length]!;
   let tree = weeklySapling(week);
   const height = layoutBounds(computeLayout(tree)).max[1];
-  // Maples are shown at the height of autumn.
-  const days = weeklyTree(week).species === 'maple' ? WEEKLY_DAYS - 165 : WEEKLY_DAYS;
+  // Shown on its best day: maples in autumn colour, plums in blossom.
+  const { bestDay = START_DAY } = SPECIES[weeklyTree(week).species];
+  const days = WEEKLY_DAYS - ((START_DAY - bestDay + YEAR_DAYS) % YEAR_DAYS);
   for (let i = 0; i < 6; i++) {
     tree = cutBack(tree, hand, height);
     tree = advance(tree, Math.floor(days / 6), { feed: true, placement: 'sun', unwire: true }).tree;

@@ -515,6 +515,23 @@ h3 {
   margin-left: 4px;
 }
 
+/* The shears' second offer: bare the wood instead of cutting it. */
+.deadwood {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.deadwood .hint {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
 .panel.idle {
   padding: 4px 4px 4px 16px;
   border-radius: 28px;
