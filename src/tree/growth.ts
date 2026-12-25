@@ -325,6 +325,11 @@ function step(t: TreeState, dt: number, report: GrowthReport, care: Care): void 
     const copper = b.wire.copper ? 1.5 : 1;
     b.wire.set = Math.min(1, b.wire.set + (dt / sp.wireSetDays) * (0.35 + 0.65 * heal) * (0.5 + 0.5 * b.vigor) * copper);
     if (before < 1 && b.wire.set >= 1) report.wiresSet.push(id);
+    if (care.unwire && b.wire.set >= 1) {
+      b.rest = { ...b.shape };
+      b.wire = null;
+      continue;
+    }
     const overdue = t.day - b.wire.appliedDay - sp.wireSetDays * 1.3;
     if (overdue > 0 && g > 0) {
       b.wire.bite = Math.min(1, b.wire.bite + dt / 120);

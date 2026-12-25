@@ -26,7 +26,7 @@ export function foliageColor(sp: SpeciesDef, day: number): THREE.Color {
 
 /** Where deciduous leaves are in their year: unfolding, turning, falling. */
 export interface LeafLife {
-  /** 0..1 fraction still on the tree. */
+  /** 0..1 fraction still on the tree. Runs below 0 once the last leaf has let go, while it is still on its way down. */
   presence: number;
   /** 0..1 how far new leaves have opened. */
   size: number;
@@ -45,9 +45,9 @@ export function leafLife(sp: SpeciesDef, day: number): LeafLife {
     case 'summer':
       return { presence: 1, size: 1, turn: smoothstep(0.88, 1.6, p), litter: 0 };
     case 'autumn':
-      return { presence: clamp(1 - (p - 0.5) / 0.48, 0, 1), size: 1, turn: Math.max(smoothstep(0.88, 1.6, 1 + p), smoothstep(0, 0.42, p)), litter: 1 };
+      return { presence: Math.min(1, 1 - (p - 0.5) / 0.42), size: 1, turn: Math.max(smoothstep(0.88, 1.6, 1 + p), smoothstep(0, 0.42, p)), litter: 1 };
     default:
-      return { presence: 0, size: 1, turn: 1, litter: 1 - smoothstep(0, 0.18, p) };
+      return { presence: -1, size: 1, turn: 1, litter: 1 - smoothstep(0, 0.18, p) };
   }
 }
 

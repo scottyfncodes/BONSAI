@@ -34,6 +34,8 @@ export interface Care {
   feed: boolean;
   /** Full sun grows dense and strong; partial shade grows slower and leggier. */
   placement: 'sun' | 'partial';
+  /** Take wire off as soon as a branch has set (the Heirloom, while nobody is watching). */
+  unwire?: boolean;
 }
 
 export const DEFAULT_CARE: Care = { feed: false, placement: 'sun' };

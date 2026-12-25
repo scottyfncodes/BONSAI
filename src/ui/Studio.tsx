@@ -11,6 +11,7 @@ import {
   skipOnboarding,
   storeThumbnail,
   submitChallenge,
+  tendHeirloom,
   undo,
   updateSettings,
 } from '../app/actions';
@@ -18,13 +19,13 @@ import { clock, emitFx, view } from '../app/bus';
 import { type StudioState, activeRecord, getState, useStore } from '../app/store';
 import { sound } from '../audio/sound';
 import { challengeDef, evaluateChallenge, movesUsed, restLeft, variantDef } from '../game/challenges';
-import { type TreeRecord, ageYears, calendarLabel } from '../game/model';
+import { type TreeRecord, ageYears, whenLabel } from '../game/model';
 import type { Stage } from '../render/stage';
 import { SEASON_SCENERY } from '../render/scenery';
 import { SPECIES, type Season, seasonOf } from '../tree/species';
 import { JudgeCards } from './Judges';
 import { IconChevronDown, IconCircleCheck, IconCircleX, IconMuted, IconRecenter, IconRedo, IconSound, IconUndo } from './icons';
-import { GrowPanel, PotPanel, PrunePanel, ShapePanel, SurfacePanel, ToolDock, ViewPanel, WirePanel } from './Panels';
+import { GrowPanel, HeirloomPanel, PotPanel, PrunePanel, ShapePanel, SurfacePanel, ToolDock, ViewPanel, WirePanel } from './Panels';
 import { TreeViewport } from './TreeViewport';
 
 export function Studio() {
@@ -43,6 +44,19 @@ export function Studio() {
   useStudioKeys();
   useThumbnails(stageRef, record?.id ?? null, st);
   useOpenWindow(rootRef, stageRef, st?.tool ?? null, cinema);
+
+  // The Heirloom catches up with the calendar whenever someone looks at it.
+  const heirloom = !!record?.heirloom;
+  const treeId = record?.id;
+  useEffect(() => {
+    if (!heirloom || !visible) return;
+    const look = () => {
+      if (!document.hidden) void tendHeirloom();
+    };
+    look();
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
+  }, [heirloom, treeId, visible]);
 
   if (!st || !record) {
     return (
@@ -70,8 +84,8 @@ export function Studio() {
         onStage={onStage}
       />
       <StudioHeader record={record} st={st} />
-      {record.challenge ? <ChallengeHud record={record} st={st} /> : <Coach st={st} />}
-      {cinema && <Passing />}
+      {record.challenge ? <ChallengeHud record={record} st={st} /> : !cinema && <Coach st={st} />}
+      {cinema && <Passing record={record} />}
       <div className="studio-bottom" inert={cinema}>
         <div className="edit-row">
           <span className="spacer" />
@@ -82,7 +96,7 @@ export function Studio() {
         {st.tool === 'prune' && <PrunePanel st={st} />}
         {st.tool === 'shape' && <ShapePanel st={st} />}
         {st.tool === 'wire' && <WirePanel st={st} />}
-        {st.tool === 'grow' && <GrowPanel st={st} />}
+        {st.tool === 'grow' && (record.heirloom ? <HeirloomPanel st={st} record={record} link={record.heirloom} /> : <GrowPanel st={st} />)}
         {st.tool === 'pot' && <PotPanel st={st} />}
         {st.tool === 'surface' && <SurfacePanel st={st} />}
         {st.tool === 'view' && <ViewPanel st={st} record={record} />}
@@ -103,7 +117,8 @@ function StudioHeader({ record, st }: { record: TreeRecord; st: StudioState }) {
           {record.name} <IconChevronDown style={{ width: 16, height: 16, verticalAlign: 'middle', opacity: 0.5 }} />
         </h1>
         <span className="meta">
-          {sp.name.split(' ').pop()} · {ageYears(record)} yrs · <Calendar day={st.history.present.tree.day} />
+          {sp.name.split(' ').pop()} · {record.heirloom ? '' : `${ageYears(record)} yrs · `}
+          <Calendar record={record} day={st.history.present.tree.day} />
         </span>
       </button>
       <SaveBadge status={saveStatus} />
@@ -131,15 +146,15 @@ function StudioHeader({ record, st }: { record: TreeRecord; st: StudioState }) {
 }
 
 /** The tree's date, turning over live while time passes. */
-function Calendar({ day }: { day: number }) {
-  return <>{useSyncExternalStore(clock.onChange, () => calendarLabel(clock.day ?? day))}</>;
+function Calendar({ record, day }: { record: TreeRecord; day: number }) {
+  return <>{useSyncExternalStore(clock.onChange, () => whenLabel(record, clock.day ?? day, true))}</>;
 }
 
 const SEASON_KANJI: Record<Season, string> = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
 
 /** Season title over the time-lapse, with a hairline showing how far along it is. */
-function Passing() {
-  const label = useSyncExternalStore(clock.onChange, () => calendarLabel(clock.day ?? clock.to));
+function Passing({ record }: { record: TreeRecord }) {
+  const label = useSyncExternalStore(clock.onChange, () => whenLabel(record, clock.day ?? clock.to));
   const season = useSyncExternalStore(clock.onChange, () => seasonOf(clock.day ?? clock.to));
   const lineRef = useRef<HTMLElement>(null);
   useEffect(() => {

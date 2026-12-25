@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { closePortrait, hasUnlock, toast } from '../app/actions';
 import { getState, setState, useStore } from '../app/store';
 import { sound } from '../audio/sound';
-import { STYLE_LABELS, ageYears, calendarLabel, styleOf } from '../game/model';
+import { STYLE_LABELS, ageYears, styleOf, whenLabel } from '../game/model';
 import { putPortrait } from '../persist/portraits';
 import { BACKGROUNDS, type Stage } from '../render/stage';
 import { SPECIES } from '../tree/species';
@@ -38,7 +38,7 @@ export function PortraitMode() {
   if (!id || !r) return null;
   const background = BACKGROUNDS.find((b) => b.id === bg) ?? BACKGROUNDS[0]!;
   const sp = SPECIES[r.species];
-  const lines = [`${sp.name} · ${STYLE_LABELS[styleOf(r)]}`, `${ageYears(r)} years · ${calendarLabel(r.work.tree.day)}`];
+  const lines = [`${sp.name} · ${STYLE_LABELS[styleOf(r)]}`, `${ageYears(r)} years · ${whenLabel(r)}`];
 
   const capture = async () => {
     const stage = stageRef.current;

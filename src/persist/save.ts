@@ -84,6 +84,10 @@ function validChallenge(c: unknown): c is ChallengeLink | null {
   return isObj(c) && isStr(c.challengeId) && isStr(c.variantId) && isNum(c.startedAt) && (c.submitted === null || validAttempt(c.submitted));
 }
 
+function validHeirloom(h: unknown): boolean {
+  return h === undefined || (isObj(h) && isNum(h.plantedAt) && isNum(h.plantedDay) && isNum(h.epoch) && typeof h.southern === 'boolean');
+}
+
 /** Returns a list of problems; empty = safe to load. */
 export function validateRecord(r: unknown): string[] {
   if (!isObj(r)) return ['record is not an object'];
@@ -101,6 +105,7 @@ export function validateRecord(r: unknown): string[] {
   if (!isObj(r.care) || typeof r.care.feed !== 'boolean' || !['sun', 'partial'].includes(r.care.placement as string)) errs.push('care');
   if (!validChallenge(r.challenge)) errs.push('challenge');
   if (!Array.isArray(r.history) || !r.history.every(validAttempt)) errs.push('history');
+  if (!validHeirloom(r.heirloom)) errs.push('heirloom');
   return errs;
 }
 

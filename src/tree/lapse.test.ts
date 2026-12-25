@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { leafLife, snowOn } from '../render/foliage';
+import { buildFoliage, leafLife, snowOn } from '../render/foliage';
 import { lapseSeconds, skyAt } from '../render/sky';
 import { foliageClusters } from './foliage';
 import { generateSapling } from './generate';
@@ -69,7 +69,8 @@ describe('the year in leaves, snow and light', () => {
     for (let d = 0; d < 720; d++) {
       const [a, b] = [leafLife(maple, d), leafLife(maple, d + 1)];
       // Bare branches in late winter and unopened leaves in early spring look the same.
-      expect(Math.abs(a.presence * a.size - b.presence * b.size), `leaves, day ${d}`).toBeLessThan(0.08);
+      const on = (l: typeof a) => Math.max(0, l.presence) * l.size;
+      expect(Math.abs(on(a) - on(b)), `leaves, day ${d}`).toBeLessThan(0.08);
       if (a.presence > 0 && b.presence > 0) expect(Math.abs(a.turn - b.turn), `colour, day ${d}`).toBeLessThan(0.08);
       expect(Math.abs(snowOn(d) - snowOn(d + 1)), `snow, day ${d}`).toBeLessThan(0.12);
     }
@@ -78,8 +79,18 @@ describe('the year in leaves, snow and light', () => {
   it('is green in summer, red in autumn, bare in winter', () => {
     expect(leafLife(maple, 130)).toMatchObject({ presence: 1, size: 1, turn: 0 });
     expect(leafLife(maple, 220)).toMatchObject({ presence: 1, turn: 1 });
-    expect(leafLife(maple, 300).presence).toBe(0);
+    expect(leafLife(maple, 300).presence).toBeLessThan(0);
     expect(leafLife(SPECIES.pine, 300).presence).toBe(1);
+  });
+
+  it('has every leaf on the ground before winter: none fall out of bare branches', () => {
+    const tree = { ...generateSapling('maple', 7), day: 275 };
+    const layout = computeLayout(tree);
+    const bench = -0.7;
+    const f = buildFoliage(tree, foliageClusters(tree, layout, maple), maple, layout, { falling: true, ground: { bench, soil: 0.07, rx: 0.8, rz: 0.5 } });
+    const at = f.meshes[0]!.instanceMatrix.array;
+    expect(f.owners.length).toBeGreaterThan(0);
+    for (let i = 0; i < f.owners.length; i++) expect(at[i * 16 + 13]).toBeLessThan(0.12);
   });
 
   it('brings the sun back to the studio light after whole days', () => {

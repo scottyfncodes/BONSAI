@@ -2,6 +2,7 @@ import { generateSapling, type SaplingPreset } from '../tree/generate';
 import { type TreeLayout, bezierPoint, childrenIndex, computeLayout, layoutBounds } from '../tree/layout';
 import { SPECIES, YEAR_DAYS, seasonOf } from '../tree/species';
 import { type Branch, type Care, DEFAULT_CARE, type SpeciesId, type TreeState } from '../tree/types';
+import { dateOfTreeDay, treeDayOf, yearFloor } from './almanac';
 import { DEFAULT_POT, DEFAULT_SURFACE, type PotStyle, type SurfaceStyle } from './pots';
 
 export type TreeStyle =
@@ -48,6 +49,16 @@ export interface ChallengeLink {
   submitted: ChallengeAttempt | null;
 }
 
+/** The one tree that lives on the real calendar. */
+export interface HeirloomLink {
+  plantedAt: number;
+  /** The tree's own day when it was planted. */
+  plantedDay: number;
+  /** Tree days (see almanac.ts) that correspond to this tree's day 0. */
+  epoch: number;
+  southern: boolean;
+}
+
 export interface TreeRecord {
   id: string;
   name: string;
@@ -63,6 +74,7 @@ export interface TreeRecord {
   care: Care;
   challenge: ChallengeLink | null;
   history: ChallengeAttempt[];
+  heirloom?: HeirloomLink;
 }
 
 export const PRESET_AGE: Record<SaplingPreset, number> = {
@@ -117,15 +129,51 @@ export function createRecord(opts: {
   };
 }
 
+/** Start the Heirloom: a young tree standing in today's real season. */
+export function createHeirloom(species: SpeciesId, name: string, southern: boolean, at = new Date()): TreeRecord {
+  const r = createRecord({ species, name, now: at.getTime() });
+  const today = treeDayOf(at, southern);
+  const epoch = yearFloor(today);
+  const tree = rebaseDay(r.work.tree, today - epoch);
+  return { ...r, work: { ...r.work, tree }, heirloom: { plantedAt: at.getTime(), plantedDay: tree.day, epoch, southern } };
+}
+
+/** Move a tree to another day of its calendar without ageing it. */
+function rebaseDay(tree: TreeState, day: number): TreeState {
+  const by = day - tree.day;
+  const branches: TreeState['branches'] = {};
+  for (const [id, b] of Object.entries(tree.branches)) branches[id] = { ...b, bornDay: b.bornDay + by };
+  const wounds: TreeState['wounds'] = {};
+  for (const [id, w] of Object.entries(tree.wounds)) wounds[id] = { ...w, day: w.day + by };
+  return { ...tree, day, branches, wounds };
+}
+
+/** Days the Heirloom has yet to live to reach the present moment. */
+export function daysBehind(r: TreeRecord, at = new Date()): number {
+  if (!r.heirloom) return 0;
+  return Math.max(0, treeDayOf(at, r.heirloom.southern) - r.heirloom.epoch - r.work.tree.day);
+}
+
 export function ageYears(r: TreeRecord): number {
+  if (r.heirloom) return r.baseAgeYears + Math.floor((r.work.tree.day - r.heirloom.plantedDay) / YEAR_DAYS);
   return r.baseAgeYears + Math.floor((r.work.tree.day - 20) / YEAR_DAYS);
 }
 
 /** "Spring · Year 2" – the in-game calendar. */
 export function calendarLabel(day: number): string {
+  return `${seasonName(day)} · Year ${Math.floor(day / YEAR_DAYS) + 1}`;
+}
+
+const seasonName = (day: number) => {
   const season = seasonOf(day);
-  const year = Math.floor(day / YEAR_DAYS) + 1;
-  return `${season[0]!.toUpperCase()}${season.slice(1)} · Year ${year}`;
+  return `${season[0]!.toUpperCase()}${season.slice(1)}`;
+};
+
+/** When a tree stands at `day`: its own calendar, or the real date for the Heirloom. */
+export function whenLabel(r: TreeRecord, day = r.work.tree.day, short = false): string {
+  if (!r.heirloom) return calendarLabel(day);
+  const date = dateOfTreeDay(day + r.heirloom.epoch, r.heirloom.southern);
+  return `${seasonName(day)} · ${date.toLocaleDateString(undefined, short ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'long', year: 'numeric' })}`;
 }
 
 /** Leader chain from the base to the apex. */

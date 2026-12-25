@@ -369,3 +369,33 @@ test('opens without a connection once visited', async ({ page, context }) => {
   await expect.poll(async () => (await savedActive(page))!.day).toBe(before!.day + 7);
   await context.setOffline(false);
 });
+
+test('the heirloom keeps real time: planted in winter, it has lived a spring by the next visit', async ({ page }) => {
+  await page.clock.setSystemTime(new Date('2026-12-25T10:00:00'));
+  await open(page);
+  await page.getByTestId('tab-collection').click();
+  await page.getByTestId('plant-heirloom').click();
+  await page.getByLabel('Name').fill('Grandmother');
+  await page.getByRole('button', { name: 'Northern half' }).click();
+  await page.getByTestId('plant').click();
+  await expect(page.locator('.tree-title')).toContainText('Winter · ');
+  await page.getByTestId('tool-grow').click();
+  await expect(page.getByTestId('almanac')).toContainText('Self-heal sprouts');
+  await expect(page.getByTestId('grow-season')).toHaveCount(0);
+  await waitSaved(page);
+  const planted = (await savedActive(page))!;
+
+  await page.clock.setSystemTime(new Date('2027-05-20T10:00:00'));
+  await page.reload();
+  await expect(page.getByTestId('passing')).toBeVisible();
+  await expect.poll(async () => (await savedActive(page))!.day).toBeGreaterThan(planted.day + 130);
+  await page.getByRole('button', { name: 'Skip' }).click();
+  await expect(page.locator('.tree-title')).toContainText('Spring · ');
+  await expect(page.getByTestId('undo')).toBeDisabled();
+  expect((await savedActive(page))!.branches).toBeGreaterThan(planted.branches);
+
+  // It has its own place in the collection, and there is only one.
+  await page.getByTestId('tab-collection').click();
+  await expect(page.getByTestId('heirloom-card')).toContainText('Grandmother');
+  await expect(page.getByTestId('plant-heirloom')).toHaveCount(0);
+});

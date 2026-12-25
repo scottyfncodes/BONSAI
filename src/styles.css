@@ -1818,6 +1818,124 @@ h3 {
   font-size: 17px;
 }
 
+/* ------------------------------------------------------------ heirloom */
+
+.heirloom {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  margin-bottom: 18px;
+  padding: 0 14px 0 0;
+  overflow: hidden;
+  text-align: left;
+  border-radius: var(--r-lg);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+
+.heirloom > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  padding: 14px 0;
+}
+
+.heirloom strong {
+  display: block;
+  font-family: var(--serif);
+  font-size: 21px;
+  font-weight: 560;
+  line-height: 1.2;
+}
+
+.heirloom small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+
+.heirloom q,
+.almanac q {
+  quotes: none;
+  font-family: var(--serif);
+  font-style: italic;
+}
+
+.heirloom q {
+  display: block;
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--vermilion-ink);
+}
+
+.heirloom-art {
+  flex: none;
+  width: 124px;
+  height: 148px;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(120% 90% at 50% 28%, #fbf8ef 0%, #efe7d6 70%, #e3d9c4 100%);
+  color: var(--stone);
+}
+
+.heirloom-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.heirloom-art svg {
+  width: 60%;
+}
+
+.heirloom.unplanted {
+  padding: 0 14px;
+}
+
+.heirloom.unplanted > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+}
+
+.heirloom-seal {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  font: 700 25px/1 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;
+  color: #fbf3e6;
+  background: var(--vermilion);
+}
+
+.almanac {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin: 10px 0 2px;
+}
+
+.almanac q {
+  font-size: 16px;
+}
+
+.almanac span {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.almanac span::first-letter {
+  text-transform: uppercase;
+}
+
 /* ------------------------------------------------------------ judges */
 
 .judges {
