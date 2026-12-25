@@ -3,6 +3,7 @@ import { CHALLENGES, bestOf, challengeDef, evaluateChallenge, restLeft, rewardsF
 import { spanWords } from '../game/almanac';
 import { type TreeRecord, type Workpiece, branchLabel, createHeirloom, createRecord, daysBehind, newId, suggestName } from '../game/model';
 import { type PotStyle, type Stone, type StoneKind, type SurfaceStyle, MAX_STONES } from '../game/pots';
+import { forgetFilm, startRecorder } from './recorder';
 import { unlockDef } from '../game/unlocks';
 import { browserKV, type KV } from '../persist/kv';
 import {
@@ -72,6 +73,7 @@ export function boot(storage: KV = browserKV()): void {
     active = first.id;
   }
   openTree(active, routeFromHash() ?? 'studio');
+  startRecorder();
   window.addEventListener('hashchange', () => {
     const r = routeFromHash();
     if (r && r !== getState().route) setState({ route: r });
@@ -388,6 +390,7 @@ export function deleteTree(id: string): void {
   window.clearTimeout(pending.get(id));
   pending.delete(id);
   if (kv) deleteStored(kv, id, order);
+  forgetFilm(id);
   setState({ trees, order, sheet: null });
   if (s.activeId === id) {
     const next = order[0];
@@ -851,6 +854,14 @@ export const allChallenges = () => CHALLENGES;
 
 export function openPortrait(treeId: string): void {
   setState({ portraitId: treeId, sheet: null });
+}
+
+export function openFilm(treeId: string): void {
+  setState({ filmId: treeId, sheet: null });
+}
+
+export function closeFilm(): void {
+  setState({ filmId: null });
 }
 
 export function closePortrait(): void {

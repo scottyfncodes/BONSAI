@@ -59,6 +59,8 @@ export interface AppState {
   sheet: Sheet;
   /** Tree shown in portrait mode (full-screen presentation), if any. */
   portraitId: string | null;
+  /** Tree whose life film is playing, if any. */
+  filmId: string | null;
   webgl: 'ok' | 'unavailable' | 'lost';
   /** Collection thumbnails (data URLs), keyed by tree id. */
   thumbs: Record<string, string>;
@@ -91,6 +93,7 @@ let state: AppState = {
   notice: null,
   sheet: null,
   portraitId: null,
+  filmId: null,
   webgl: 'ok',
   thumbs: {},
   galleryVersion: 0,

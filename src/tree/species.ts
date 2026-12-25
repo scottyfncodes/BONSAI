@@ -128,6 +128,7 @@ export const SPECIES_IDS: SpeciesId[] = ['juniper', 'maple', 'pine'];
 
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 export const SEASONS: Season[] = ['spring', 'summer', 'autumn', 'winter'];
+export const SEASON_KANJI: Record<Season, string> = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
 export const YEAR_DAYS = 360;
 
 export function seasonOf(day: number): Season {

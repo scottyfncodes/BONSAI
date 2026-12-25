@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { openPortrait, readThumb, toast } from '../app/actions';
+import { openFilm, openPortrait, readThumb, toast } from '../app/actions';
 import { getState, setState, useStore } from '../app/store';
 import { Seal } from './art';
 import { type Portrait, deletePortrait, listPortraits } from '../persist/portraits';
-import { IconCamera, IconClose, IconDownload, IconShare, IconTrash, TreeMark } from './icons';
+import { IconCamera, IconClose, IconDownload, IconFilm, IconShare, IconTrash, TreeMark } from './icons';
 
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -72,7 +72,7 @@ export function Gallery() {
               <Seal size={22} /> Presentation
             </div>
             <h1>Gallery</h1>
-            <p>Portraits of your trees, framed and lit for keeps.</p>
+            <p>Portraits and life films of your trees, for keeps.</p>
           </div>
           {startTree && (
             <button className="btn primary" onClick={() => openPortrait(startTree)}>
@@ -104,13 +104,22 @@ export function Gallery() {
               {list.map((r) => {
                 const thumb = readThumb(r.id);
                 return (
-                  <button key={r.id} className="card" onClick={() => openPortrait(r.id)}>
-                    <div className="card-art">{thumb ? <img src={thumb} alt="" /> : <TreeMark className="placeholder" />}</div>
+                  <div key={r.id} className="card">
+                    <button className="card-art" onClick={() => openPortrait(r.id)} aria-label={`Portrait of ${r.name}`}>
+                      {thumb ? <img src={thumb} alt="" /> : <TreeMark className="placeholder" />}
+                    </button>
                     <div className="card-body">
                       <h3>{r.name}</h3>
-                      <div className="card-meta">Open portrait mode</div>
+                      <div className="row" style={{ gap: 6, marginTop: 8 }}>
+                        <button className="chip grow" onClick={() => openFilm(r.id)} aria-label={`Watch the life of ${r.name}`}>
+                          <IconFilm /> Life film
+                        </button>
+                        <button className="chip" onClick={() => openPortrait(r.id)} aria-label={`Take a portrait of ${r.name}`}>
+                          <IconCamera />
+                        </button>
+                      </div>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>

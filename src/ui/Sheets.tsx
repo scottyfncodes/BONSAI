@@ -10,6 +10,7 @@ import {
   newTree,
   openPortrait,
   openSheet,
+  openFilm,
   openTree,
   plantHeirloom,
   renameTree,
@@ -30,7 +31,7 @@ import { PRESET_LABELS, type SaplingPreset } from '../tree/generate';
 import { SPECIES, SPECIES_IDS, seasonOf } from '../tree/species';
 import type { SpeciesId } from '../tree/types';
 import { downloadBlob } from './Gallery';
-import { IconCamera, IconDownload, IconLock, IconPencil, IconPlus, IconSettings, IconTrash, TreeMark } from './icons';
+import { IconCamera, IconFilm, IconDownload, IconLock, IconPencil, IconPlus, IconSettings, IconTrash, TreeMark } from './icons';
 import { JudgeCards, Verdicts } from './Judges';
 import { MetricBar } from './Panels';
 
@@ -218,6 +219,9 @@ function TreeOptions({ id }: { id: string }) {
       </button>
       <button className="menu-item" onClick={() => openPortrait(id)}>
         <IconCamera /> Portrait mode
+      </button>
+      <button className="menu-item" onClick={() => openFilm(id)}>
+        <IconFilm /> Watch its life
       </button>
       <div className="menu-item" style={{ flexWrap: 'wrap', padding: '10px 4px', gap: 6 }}>
         <span style={{ width: '100%', fontSize: 13, color: 'var(--muted)' }}>Style</span>

@@ -11,6 +11,7 @@ import {
   grow,
   hasUnlock,
   nudgeSelected,
+  openFilm,
   openPortrait,
   previewWork,
   rearrangeStones,
@@ -39,6 +40,7 @@ import { SPECIES } from '../tree/species';
 import {
   IconArrow,
   IconCamera,
+  IconFilm,
   IconChevronDown,
   IconClose,
   IconGrow,
@@ -529,14 +531,19 @@ export function ViewPanel({ st, record }: { st: StudioState; record: TreeRecord 
         <button className="chip" aria-pressed={st.turntable} onClick={toggleTurntable}>
           <IconTurntable /> Turn
         </button>
-        <button className="chip" onClick={() => openPortrait(record.id)}>
-          <IconCamera /> Portrait
-        </button>
         <button className="icon-btn plain" onClick={() => emitFx({ type: 'orbit', yaw: -Math.PI / 4, pitch: 0 })} aria-label="Rotate left 45 degrees">
           <IconRotateLeft />
         </button>
         <button className="icon-btn plain" onClick={() => emitFx({ type: 'orbit', yaw: Math.PI / 4, pitch: 0 })} aria-label="Rotate right 45 degrees">
           <IconRotateRight />
+        </button>
+      </div>
+      <div className="spans keepsakes">
+        <button className="btn small" onClick={() => openPortrait(record.id)}>
+          <IconCamera /> Portrait
+        </button>
+        <button className="btn small" onClick={() => openFilm(record.id)} data-testid="open-film">
+          <IconFilm /> Life film
         </button>
       </div>
       {record.challenge ? (

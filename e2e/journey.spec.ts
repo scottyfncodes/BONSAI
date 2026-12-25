@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
 import { challengeDef, evaluateChallenge, variantDef } from '../src/game/challenges';
 import { analyze } from '../src/game/scoring';
@@ -398,4 +399,68 @@ test('the heirloom keeps real time: planted in winter, it has lived a spring by 
   await page.getByTestId('tab-collection').click();
   await expect(page.getByTestId('heirloom-card')).toContainText('Grandmother');
   await expect(page.getByTestId('plant-heirloom')).toHaveCount(0);
+});
+
+test('a life film remembers cuts, forgets what was undone, and saves as a video', async ({ page }) => {
+  // Drawing every frame without a graphics chip takes a while.
+  test.slow();
+  await open(page);
+  const moments = () =>
+    page.evaluate(
+      () =>
+        new Promise<string[]>((resolve, reject) => {
+          const req = indexedDB.open('bonsai-studio');
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const all = req.result.transaction('moments').objectStore('moments').getAll();
+            all.onsuccess = () => {
+              req.result.close();
+              resolve((all.result as { kind: string }[]).map((m) => m.kind));
+            };
+          };
+        }),
+    );
+  // Nothing has happened yet: the film says so instead of playing a still.
+  await page.getByTestId('tool-view').click();
+  await page.getByTestId('open-film').click();
+  await expect(page.getByTestId('film')).toHaveAttribute('data-status', 'empty');
+  await page.getByRole('button', { name: 'Close film' }).click();
+
+  await page.getByTestId('tool-prune').click();
+  const cut = async () => {
+    await page.getByRole('button', { name: 'Select previous branch' }).click();
+    await page.getByTestId('cut-button').click();
+  };
+  await cut();
+  await expect.poll(moments).toEqual(['start', 'cut']);
+  await cut();
+  await expect.poll(moments).toEqual(['start', 'cut', 'cut']);
+  await page.getByTestId('undo').click();
+  await expect.poll(moments).toEqual(['start', 'cut']);
+
+  // It is still there after a reload, and becomes a real video file.
+  await page.reload();
+  await page.getByTestId('tool-view').click();
+  await page.getByTestId('open-film').click();
+  await expect(page.getByTestId('film')).toHaveAttribute('data-status', 'playing', { timeout: 15_000 });
+  // Let the player learn how fast this machine draws, so it picks a fitting size.
+  await page.waitForTimeout(2500);
+  await page.getByTestId('make-film').click();
+  await expect(page.getByTestId('film-download')).toBeVisible({ timeout: 180_000 });
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('film-download').click()]);
+  expect(download.suggestedFilename()).toMatch(/-film\.mp4$/);
+  const seconds = await page.evaluate(
+    async (base64) => {
+      const v = document.createElement('video');
+      v.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: 'video/mp4' }));
+      await new Promise((ok, no) => {
+        v.onloadeddata = ok;
+        v.onerror = () => no(new Error(v.error?.message));
+      });
+      return v.duration;
+    },
+    readFileSync((await download.path())!).toString('base64'),
+  );
+  expect(seconds).toBeGreaterThan(4);
+  expect(seconds).toBeLessThan(16);
 });

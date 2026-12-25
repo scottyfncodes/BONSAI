@@ -139,7 +139,7 @@ export function createHeirloom(species: SpeciesId, name: string, southern: boole
 }
 
 /** Move a tree to another day of its calendar without ageing it. */
-function rebaseDay(tree: TreeState, day: number): TreeState {
+export function rebaseDay(tree: TreeState, day: number): TreeState {
   const by = day - tree.day;
   const branches: TreeState['branches'] = {};
   for (const [id, b] of Object.entries(tree.branches)) branches[id] = { ...b, bornDay: b.bornDay + by };
