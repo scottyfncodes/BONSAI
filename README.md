@@ -54,6 +54,15 @@ Key design decisions:
 - **Time**: growth is saved at once, then played as a time-lapse: suns cross the sky, shoots extend, maples turn and drop their leaves, snow settles. Tap or Skip ends it; reduced motion never starts it.
 - **Restraint**: ambient motion renders at about 30 fps, pauses whenever the Studio is hidden, and is off under reduced-motion or via Settings → Living motion. The shadow map only redraws when the tree or pot changes.
 
+## Judging
+
+Challenges are marked by three judges (`src/game/judges.ts`), and no mark is shown until the tree is presented.
+
+- Each judge weighs the challenge's brief half and half with their own taste, so they can disagree. The score is their average.
+- A tree cut down to a stick loses up to half its marks with everyone (`crownFactor`).
+- Fine branching is worth the most to two of the three, and only growing seasons produce it.
+- A tree must meet its brief before it can be presented, and rests a season before it can be shown again.
+
 ## Save data
 
 Saves live on this device only (localStorage + IndexedDB):

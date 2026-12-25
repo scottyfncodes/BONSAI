@@ -17,13 +17,14 @@ import {
 import { clock, emitFx, view } from '../app/bus';
 import { type StudioState, activeRecord, getState, useStore } from '../app/store';
 import { sound } from '../audio/sound';
-import { challengeDef, evaluateChallenge, movesUsed, variantDef } from '../game/challenges';
+import { challengeDef, evaluateChallenge, movesUsed, restLeft, variantDef } from '../game/challenges';
 import { type TreeRecord, ageYears, calendarLabel } from '../game/model';
 import type { Stage } from '../render/stage';
 import { SEASON_SCENERY } from '../render/scenery';
 import { SPECIES, type Season, seasonOf } from '../tree/species';
-import { IconChevronDown, IconCircleCheck, IconCircleX, IconMuted, IconRecenter, IconRedo, IconSound, IconStar, IconUndo } from './icons';
-import { GrowPanel, MetricBar, PotPanel, PrunePanel, ShapePanel, SurfacePanel, ToolDock, ViewPanel, WirePanel } from './Panels';
+import { JudgeCards } from './Judges';
+import { IconChevronDown, IconCircleCheck, IconCircleX, IconMuted, IconRecenter, IconRedo, IconSound, IconUndo } from './icons';
+import { GrowPanel, PotPanel, PrunePanel, ShapePanel, SurfacePanel, ToolDock, ViewPanel, WirePanel } from './Panels';
 import { TreeViewport } from './TreeViewport';
 
 export function Studio() {
@@ -215,33 +216,31 @@ function ChallengeHud({ record, st }: { record: TreeRecord; st: StudioState }) {
   if (!live) return null;
   const { def, v, result } = live;
   const used = movesUsed(record);
+  const missing = result.requirements.filter((q) => !q.met);
+  const rest = restLeft(record);
   const submitted = record.challenge?.submitted;
-  const r = 17;
-  const c = 2 * Math.PI * r;
-  const color = result.passed ? (result.score >= 74 ? 'var(--moss)' : 'var(--gold)') : 'var(--vermilion)';
+  const goal = missing.length
+    ? `To do: ${missing[0]!.label.toLowerCase()}`
+    : rest > 0
+      ? `Judged ${submitted!.score} · the panel returns in ${rest} days`
+      : 'Meets the brief. Ready when you are';
   return (
     <>
       <div className="hud" data-testid="challenge-hud">
         <button className="hud-main" onClick={() => setOpen(!open)} aria-expanded={open}>
-          <div className="hud-title">{def.title}</div>
-          <div className="hud-goal">
-            {v.budget !== undefined ? `Moves ${used}/${v.budget} · ` : ''}
-            {result.requirements.filter((q) => !q.met).length
-              ? `To do: ${result.requirements.find((q) => !q.met)!.label.toLowerCase()}`
-              : submitted
-                ? `Last judged ${submitted.score} · ${'★'.repeat(submitted.stars) || 'no stars'}`
-                : 'Requirements met – refine and submit'}
+          <div className="hud-title">
+            {def.title}
+            {v.budget !== undefined ? ` · ${used}/${v.budget} moves` : ''}
           </div>
+          <div className="hud-goal">{goal}</div>
         </button>
-        <div className="ring" aria-label={`Live score ${result.score}`}>
-          <svg viewBox="0 0 42 42">
-            <circle cx="21" cy="21" r={r} fill="none" stroke="var(--paper-2)" strokeWidth="4" />
-            <circle cx="21" cy="21" r={r} fill="none" stroke={color} strokeWidth="4" strokeLinecap="round" strokeDasharray={`${(c * result.score) / 100} ${c}`} />
-          </svg>
-          <span>{result.score}</span>
-        </div>
-        <button className="btn small primary" onClick={submitChallenge} disabled={st.dragging} data-testid="submit-challenge">
-          Judge
+        <button
+          className={`btn small${missing.length || rest > 0 ? '' : ' primary'}`}
+          onClick={() => (missing.length || rest > 0 ? setOpen(!open) : submitChallenge())}
+          disabled={st.dragging}
+          data-testid="submit-challenge"
+        >
+          {missing.length || rest > 0 ? 'Brief' : 'Present'}
         </button>
       </div>
       {open && (
@@ -258,27 +257,16 @@ function ChallengeHud({ record, st }: { record: TreeRecord; st: StudioState }) {
               </span>
             </div>
           ))}
-          <div style={{ marginTop: 6 }}>
-            {result.metrics.map((m) => (
-              <MetricBar key={m.id} m={m} />
-            ))}
-          </div>
-          <p className="hint" style={{ fontSize: 12, marginTop: 8 }}>
-            Stars at 60 · 74 · 87. Judges look from the angle you’re facing. {def.tips[0]}
+          <JudgeCards />
+          <p className="hint" style={{ fontSize: 12.5, margin: '8px 0' }}>
+            They look from the side you’re facing, and keep their marks to themselves until you present.
           </p>
+          <button className="btn small" onClick={() => openSheet({ kind: 'challengeIntro', challengeId: def.id, variantId: v.id })}>
+            Start again with a fresh tree
+          </button>
         </div>
       )}
     </>
-  );
-}
-
-export function Stars({ n, size }: { n: number; size?: number }) {
-  return (
-    <span className="stars" aria-label={`${n} of 3 stars`}>
-      {[1, 2, 3].map((i) => (
-        <IconStar key={i} className={i <= n ? '' : 'off'} style={size ? { width: size, height: size } : undefined} />
-      ))}
-    </span>
   );
 }
 

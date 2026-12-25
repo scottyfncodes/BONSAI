@@ -4,8 +4,8 @@ import { CHALLENGES } from '../game/challenges';
 import { unlockDef } from '../game/unlocks';
 import { SPECIES } from '../tree/species';
 import { ChallengeArt, Seal } from './art';
+import { JudgeCards, Stars } from './Judges';
 import { IconCheck, IconChevron, IconLock } from './icons';
-import { Stars } from './Studio';
 
 export function Challenges() {
   const profile = useStore((s) => s.profile);
@@ -19,9 +19,10 @@ export function Challenges() {
               <Seal size={22} /> Artistic challenges
             </div>
             <h1>Challenges</h1>
-            <p>Each has many right answers. Scores explain themselves.</p>
+            <p>Three judges, three tastes. They mark your tree only when you present it.</p>
           </div>
         </div>
+        <JudgeCards />
         {CHALLENGES.map((def) => {
           const bestStars = Math.max(0, ...def.variants.map((v) => profile.best[v.id]?.stars ?? 0));
           return (
@@ -50,7 +51,7 @@ export function Challenges() {
                         <div className="v-meta">
                           {locked
                             ? `Locked – ${unlockDef(v.unlock!)?.description ?? 'earn more stars'}`
-                            : `${SPECIES[v.species].name}${v.budget ? ` · ${v.budget} moves` : ''}${best ? ` · best ${best.score}` : ''}${inProgress ? ' · in progress' : ''}`}
+                            : `${SPECIES[v.species].name}${v.budget ? ` · ${v.budget} moves` : ''}${best?.panel ? ` · best ${best.score}` : ''}${inProgress ? ' · in progress' : ''}`}
                         </div>
                       </div>
                       {locked ? <IconLock style={{ width: 20, height: 20 }} /> : best ? <Stars n={best.stars} /> : null}

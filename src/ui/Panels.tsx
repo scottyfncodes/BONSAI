@@ -495,7 +495,7 @@ export function ViewPanel({ st, record }: { st: StudioState; record: TreeRecord 
   const yaw = useYaw();
   const analysis = useMemo(() => analyze(work, yaw, computeLayout(work.tree)), [work, yaw]);
   const [open, setOpen] = useState(false);
-  const shown = (['silhouette', 'space', 'structure', 'balance'] as const).map((k) => analysis.metrics[k]);
+  const shown = (['silhouette', 'space', 'structure', 'balance', 'fullness', 'ramification'] as const).map((k) => analysis.metrics[k]);
   const weakest = [...shown].sort((a, b) => a.score - b.score)[0]!;
   return (
     <div className="panel" data-testid="panel-view">
@@ -516,11 +516,17 @@ export function ViewPanel({ st, record }: { st: StudioState; record: TreeRecord 
           <IconRotateRight />
         </button>
       </div>
+      {record.challenge ? (
+        <p className="hint" style={{ margin: '8px 0 0' }}>
+          The judges look from here. Turn the tree to choose its front.
+        </p>
+      ) : (
       <button className="critique" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span>{weakest.score < 70 ? weakest.note : 'Looking good from this side. Try another angle.'}</span>
         <IconChevronDown style={{ transform: open ? 'rotate(180deg)' : undefined }} />
       </button>
-      {open && (
+      )}
+      {open && !record.challenge && (
         <div style={{ marginTop: 6 }}>
           {shown.map((m) => (
             <MetricBar key={m.id} m={m} />

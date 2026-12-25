@@ -1,6 +1,7 @@
 import type { SaplingPreset } from '../tree/generate';
 import { computeLayout } from '../tree/layout';
 import type { SpeciesId } from '../tree/types';
+import { type Verdict, hearJudges } from './judges';
 import type { TreeRecord } from './model';
 import { type Analysis, type Metric, type MetricId, METRIC_LABELS, analyze } from './scoring';
 
@@ -41,7 +42,7 @@ export interface ChallengeDef {
   rewards: Record<1 | 2 | 3, string[]>;
 }
 
-export const STAR_THRESHOLDS: [number, number, number] = [60, 74, 87];
+export const STAR_THRESHOLDS: [number, number, number] = [62, 76, 88];
 
 export const CHALLENGES: ChallengeDef[] = [
   {
@@ -106,10 +107,10 @@ export const CHALLENGES: ChallengeDef[] = [
       'An old collected tree with real character. Refine it, choose its front, pot and dress it, then present it to the judges.',
     tips: [
       'Judges look from the angle you are facing when you submit.',
-      'Time lets cuts heal and foliage fill in – use Grow.',
+      'Judges prize fine twigs. Trim, grow a year, trim again.',
       'Pot proportion matters: about two-thirds of the tree’s height.',
     ],
-    weights: { trunk: 10, structure: 22, silhouette: 14, space: 16, balance: 8, pot: 16, finish: 14 },
+    weights: { ramification: 20, structure: 18, pot: 14, space: 12, silhouette: 12, finish: 10, trunk: 8, balance: 6 },
     variants: [
       { id: 'exhibition-pine', name: 'Collected pine', species: 'pine', preset: 'collected', seed: 7788, maxPrimaries: 9, maxCrossings: 1 },
       {
@@ -142,10 +143,13 @@ export interface Requirement {
 }
 
 export interface ChallengeResult {
+  /** The three judges' average. */
   score: number;
+  verdicts: Verdict[];
   stars: 0 | 1 | 2 | 3;
   passed: boolean;
-  metrics: (Metric & { weight: number })[];
+  /** Everything a judge looked at, most important to the brief first. */
+  metrics: Metric[];
   requirements: Requirement[];
   movesUsed: number;
   analysis: Analysis;
@@ -201,8 +205,14 @@ export function evaluateChallenge(record: TreeRecord, def: ChallengeDef, variant
     });
   }
   if (variant.minDirection !== undefined) {
-    const d = Math.round(analysis.metrics.direction.score);
-    requirements.push({ label: `Sense of wind at least ${variant.minDirection}`, met: d >= variant.minDirection, detail: `Currently ${d}` });
+    // In words, not numbers: the marks belong to the judges.
+    const d = analysis.metrics.direction.score;
+    const met = d >= variant.minDirection;
+    requirements.push({
+      label: 'Everything streams one way',
+      met,
+      detail: met ? 'You can feel the wind' : d < variant.minDirection * 0.6 ? 'The air is still' : 'A breeze, not yet a wind',
+    });
   }
   requirements.push({
     label: 'Tree is healthy enough to show',
@@ -210,28 +220,47 @@ export function evaluateChallenge(record: TreeRecord, def: ChallengeDef, variant
     detail: `Vigour ${Math.round(record.work.tree.health * 100)}%`,
   });
 
-  const metrics: (Metric & { weight: number })[] = [];
-  let total = 0;
-  let wsum = 0;
-  for (const [id, weight] of Object.entries(def.weights) as [MetricId, number][]) {
-    const m = id === 'restraint' ? restraint : analysis.metrics[id];
-    if (!m) continue;
-    metrics.push({ ...m, weight });
-    total += m.score * weight;
-    wsum += weight;
-  }
-  const raw = wsum ? total / wsum : 0;
-  const score = Math.round(raw * (variant.strictness ?? 1));
+  const metrics = { ...analysis.metrics, ...(restraint ? { restraint } : {}) };
+  const verdicts = hearJudges(metrics, def.weights, variant.strictness);
+  const score = Math.round(verdicts.reduce((n, v) => n + v.score, 0) / verdicts.length);
   const passed = requirements.every((r) => r.met);
+  const asked = (m: Metric) => def.weights[m.id] ?? 0;
   return {
     score,
+    verdicts,
     stars: passed ? starsFor(score) : 0,
     passed,
-    metrics: metrics.sort((a, b) => b.weight - a.weight),
+    // Wind only matters where the brief asks for it.
+    metrics: Object.values(metrics)
+      .filter((m) => m.id !== 'direction' || asked(m) > 0)
+      .sort((a, b) => asked(b) - asked(a)),
     requirements,
     movesUsed: used,
     analysis,
   };
+}
+
+/** A judged tree rests this long before the panel will look at it again. */
+export const REST_DAYS = 90;
+
+/** Days until this tree may be presented again (0 = now). */
+export function restLeft(r: TreeRecord): number {
+  const day = r.challenge?.submitted?.day;
+  return day === undefined ? 0 : Math.max(0, day + REST_DAYS - r.work.tree.day);
+}
+
+export interface Best {
+  score: number;
+  stars: number;
+  /** Marked by the three judges; older scores were easier to come by. */
+  panel?: boolean;
+}
+
+/** The better of two results. Stars are never lost, but a judges' mark outranks any older score. */
+export function bestOf(a: Best | undefined, b: Best): Best {
+  if (!a) return b;
+  const top = !!a.panel === !!b.panel ? (b.score > a.score ? b : a) : a.panel ? a : b;
+  return { ...top, stars: Math.max(a.stars, b.stars) };
 }
 
 /** Unlocks newly earned by reaching `stars`, given what was already claimed. */

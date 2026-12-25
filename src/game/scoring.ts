@@ -15,6 +15,8 @@ export type MetricId =
   | 'direction'
   | 'pot'
   | 'finish'
+  | 'fullness'
+  | 'ramification'
   | 'restraint';
 
 export interface Metric {
@@ -35,6 +37,8 @@ export const METRIC_LABELS: Record<MetricId, string> = {
   direction: 'Sense of wind',
   pot: 'Pot harmony',
   finish: 'Health & finish',
+  fullness: 'Living crown',
+  ramification: 'Fine branching',
   restraint: 'Restraint',
 };
 
@@ -47,6 +51,8 @@ export const METRIC_HINTS: Record<MetricId, string> = {
   direction: 'Branches and foliage stream the same way.',
   pot: 'Pot size, depth, glaze and shape suit the tree.',
   finish: 'A healthy tree, no wire scars or ugly stubs.',
+  fullness: 'Enough foliage for the size of the tree.',
+  ramification: 'Branches that divide again and again. It takes years.',
   restraint: 'Achieved with as few moves as possible.',
 };
 
@@ -433,10 +439,13 @@ export function analyze(work: Workpiece, yaw: number, layout: TreeLayout = compu
   let bite = 0;
   let frontWounds = 0;
   let stubs = 0;
+  let ends = 0;
   for (const b of Object.values(tree.branches)) {
     if (b.wire) bite += b.wire.bite;
     const hasKids = (kids.get(b.id) ?? []).length > 0;
-    if (b.kind === 'branch' && !hasKids && b.foliage < 0.05) stubs++;
+    if (b.kind !== 'branch' || hasKids) continue;
+    ends++;
+    if (b.foliage < 0.05) stubs++;
   }
   for (const w of Object.values(tree.wounds)) {
     if (w.heal > 0.35 || w.size < 0.025) continue;
@@ -451,7 +460,9 @@ export function analyze(work: Workpiece, yaw: number, layout: TreeLayout = compu
     if (dot(n, toward) > 0.3) frontWounds++;
   }
   const healthS = s01((tree.health - 0.4) / 0.55);
-  const finishPenalty = bite * 0.25 + frontWounds * 0.07 + stubs * 0.04;
+  // A few shaded twigs are natural on a dense tree: judge bare ends by their share.
+  const bareShare = stubs / Math.max(12, ends);
+  const finishPenalty = bite * 0.25 + frontWounds * 0.07 + bareShare * 1.3;
   const finish: Metric = {
     id: 'finish',
     label: METRIC_LABELS.finish,
@@ -461,15 +472,64 @@ export function analyze(work: Workpiece, yaw: number, layout: TreeLayout = compu
         ? 'The tree is stressed – give it time to recover before showing it.'
         : bite > 0.2
           ? 'Wire has bitten into the bark – remove it sooner next time.'
-          : stubs > 0
+          : bareShare > 0.04
             ? `${stubs} bare stub${stubs > 1 ? 's' : ''} with no foliage.`
             : frontWounds > 0
               ? 'Fresh cuts face the viewer – let them heal or turn the tree.'
               : 'Healthy and cleanly finished.',
   };
 
+  // ------------------------------------------------ crown
+  // Foliage for the tree's height: a stripped trunk can't pass for an elegant one.
+  const crown = mass / (height * height);
+  const fullness: Metric = {
+    id: 'fullness',
+    label: METRIC_LABELS.fullness,
+    score: 100 * s01((crown - 0.045) / 0.12),
+    note:
+      crown < 0.08
+        ? 'Hardly any crown left. Let it grow back before you cut again.'
+        : crown < 0.13
+          ? 'A thin crown for a tree this tall. A season or two will fill it.'
+          : 'A living crown in proportion to the tree.',
+  };
+
+  // ------------------------------------------------ ramification
+  // How finely each main branch divides, weighted by its length. At least four
+  // branches are expected, so one bushy survivor doesn't carry the tree.
+  let fine = 0;
+  let reach = 0;
+  let tipsTotal = 0;
+  for (const id of prim) {
+    let tips = 0;
+    const stack = [id];
+    while (stack.length) {
+      const below = kids.get(stack.pop()!) ?? [];
+      if (below.length) stack.push(...below);
+      else tips++;
+    }
+    const len = tree.branches[id]!.length;
+    tipsTotal += tips;
+    fine += len * s01((tips - 1.5) / 6);
+    reach += len;
+  }
+  const meanTips = prim.length ? tipsTotal / prim.length : 0;
+  const ramification: Metric = {
+    id: 'ramification',
+    label: METRIC_LABELS.ramification,
+    score: reach > 0 ? 100 * (fine / reach) * Math.min(1, prim.length / 4) : 0,
+    note:
+      prim.length < 4
+        ? 'Too few main branches to carry fine twigs.'
+        : meanTips < 4
+          ? 'Branches are still long and plain. Growing seasons make them divide.'
+          : meanTips < 6
+            ? 'Branches are beginning to divide. Keep growing and trimming.'
+            : 'Fine twigs all the way out: the work of years.',
+  };
+
   return {
-    metrics: { silhouette, space, balance, trunk, structure, direction, pot, finish },
+    metrics: { silhouette, space, balance, trunk, structure, direction, pot, finish, fullness, ramification },
     facts: { primaries: prim.length, foliagePads: pts.length, crossings, barPairs, eyePokers, height, width, style, downwind },
   };
 }

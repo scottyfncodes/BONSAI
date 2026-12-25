@@ -1,5 +1,5 @@
 import { sound } from '../audio/sound';
-import { CHALLENGES, challengeDef, evaluateChallenge, rewardsFor, variantDef } from '../game/challenges';
+import { CHALLENGES, bestOf, challengeDef, evaluateChallenge, restLeft, rewardsFor, variantDef } from '../game/challenges';
 import { type TreeRecord, type Workpiece, branchLabel, createRecord, newId } from '../game/model';
 import { type PotStyle, type Stone, type StoneKind, type SurfaceStyle, MAX_STONES } from '../game/pots';
 import { unlockDef } from '../game/unlocks';
@@ -146,8 +146,7 @@ function mergeProgress(raw: string): void {
   const best = { ...p.best };
   for (const [k, v] of Object.entries(other.best ?? {})) {
     if (!v || typeof v.score !== 'number') continue;
-    const cur = best[k];
-    if (!cur || v.score > cur.score) best[k] = { score: v.score, stars: Math.max(v.stars ?? 0, cur?.stars ?? 0) };
+    best[k] = bestOf(best[k], { score: v.score, stars: v.stars ?? 0, ...(v.panel ? { panel: true } : {}) });
   }
   if (unlocks.length === p.unlocks.length && claimed.length === p.claimed.length && JSON.stringify(best) === JSON.stringify(p.best)) return;
   setState({ profile: { ...p, unlocks, claimed, best } });
@@ -200,10 +199,7 @@ export function importCollection(text: string): void {
   }
   updateProfile((p) => {
     const best = { ...p.best };
-    for (const [k, v] of Object.entries(parsed.profile.best)) {
-      const cur = best[k];
-      if (!cur || v.score > cur.score) best[k] = { score: v.score, stars: Math.max(v.stars, cur?.stars ?? 0) };
-    }
+    for (const [k, v] of Object.entries(parsed.profile.best)) best[k] = bestOf(best[k], v);
     return {
       ...p,
       unlocks: [...new Set([...p.unlocks, ...parsed.profile.unlocks])],
@@ -775,8 +771,11 @@ export function submitChallenge(): void {
   const def = challengeDef(r.challenge.challengeId);
   const v = variantDef(r.challenge.challengeId, r.challenge.variantId);
   if (!def || !v) return;
+  if (restLeft(r) > 0) return;
   const result = evaluateChallenge(r, def, v, view.yaw);
-  const attempt = { challengeId: def.id, variantId: v.id, score: result.score, stars: result.stars, at: Date.now() };
+  // The judges only look at trees that meet the brief; the challenge bar shows what is missing.
+  if (!result.passed) return;
+  const attempt = { challengeId: def.id, variantId: v.id, score: result.score, stars: result.stars, at: Date.now(), day: r.work.tree.day };
   updateRecord(r.id, (rec) => ({
     ...rec,
     challenge: rec.challenge ? { ...rec.challenge, submitted: attempt } : null,
@@ -787,8 +786,7 @@ export function submitChallenge(): void {
   const newRewards = rewardsFor(def, result.stars, claimed);
   const unlocked = newRewards.flatMap((x) => x.unlocks).filter((u) => !s.profile.unlocks.includes(u));
   updateProfile((p) => {
-    const prev = p.best[v.id];
-    const best = !prev || result.score > prev.score ? { score: result.score, stars: Math.max(result.stars, prev?.stars ?? 0) } : { ...prev, stars: Math.max(prev.stars, result.stars) };
+    const best = bestOf(p.best[v.id], { score: result.score, stars: result.stars, panel: true });
     return {
       ...p,
       best: { ...p.best, [v.id]: best },
@@ -796,11 +794,8 @@ export function submitChallenge(): void {
       unlocks: [...new Set([...p.unlocks, ...unlocked])],
     };
   });
+  // The sheet lets the judges speak one by one, and plays their sounds.
   setState({ sheet: { kind: 'challengeResult', treeId: r.id, result, unlocked } });
-  if (result.stars > 0) {
-    sound.reward(result.stars);
-    sound.haptic([12, 40, 12]);
-  } else sound.confirm();
 }
 
 export function unlockNames(keys: string[]): string[] {
