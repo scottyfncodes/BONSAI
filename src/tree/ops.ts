@@ -5,6 +5,7 @@ import {
   childrenIndex,
   computeLayout,
   frameAt,
+  isFoot,
   placeBranch,
   solveBend,
   solveDirection,
@@ -121,8 +122,8 @@ export function prune(tree: TreeState, id: BranchId, cutT = 0): OpResult {
   for (const [bid, bud] of Object.entries(next.buds)) if (removedSet.has(bud.branchId)) delete next.buds[bid];
   for (const [wid, w] of Object.entries(next.wounds)) if (removedSet.has(w.branchId)) delete next.wounds[wid];
 
-  if (t === 0 && tree.branches[b.parentId!]!.dead) {
-    // Deadwood neither bleeds nor buds.
+  if (t === 0 && (b.at || tree.branches[b.parentId!]!.dead)) {
+    // Deadwood neither bleeds nor buds, and another trunk leaves no scar on this one.
   } else if (t === 0) {
     const wid = newId(next, 'w');
     next.wounds[wid] = {
@@ -333,7 +334,7 @@ export function maxBendAngle(tree: TreeState, b: Branch): number {
   const flex = SPECIES[tree.species].growth.flexibility;
   const base = lerp(1.7, 0.28, Math.pow(thickness01(b), 0.7)) * (0.55 + 0.45 * flex);
   const wired = b.wire ? 1.45 : 1;
-  const trunk = b.parentId === null ? 0.55 : 1;
+  const trunk = isFoot(b) ? 0.55 : 1;
   return base * wired * trunk;
 }
 
@@ -345,7 +346,7 @@ export function holdFraction(tree: TreeState, b: Branch): number {
 }
 
 const divergenceLimits = (b: Branch): [number, number] =>
-  b.parentId === null ? [0, 1.15] : b.kind === 'trunk' ? [0, 1.05] : [0.12, 2.6];
+  isFoot(b) ? [0, 1.15] : b.kind === 'trunk' ? [0, 1.05] : [0.12, 2.6];
 
 /** Angle between two shapes' chord directions, measured in a common frame. */
 function shapeAngle(a: Shape, b: Shape): number {
@@ -368,7 +369,7 @@ export function clampShape(tree: TreeState, b: Branch, want: Shape): { shape: Sh
     s.divergence = clamp(s.divergence, dMin, dMax);
     limited = true;
   }
-  const maxBend = b.parentId === null ? 0.35 : 0.6;
+  const maxBend = isFoot(b) ? 0.35 : 0.6;
   if (s.bend > maxBend) {
     s.bend = maxBend;
     limited = true;

@@ -63,7 +63,7 @@ export const defaultProfile = (now = Date.now()): Profile => ({
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const isStr = (x: unknown): x is string => typeof x === 'string';
-const STYLES: TreeStyle[] = ['formal-upright', 'informal-upright', 'slanting', 'windswept', 'cascade', 'literati', 'broom'];
+const STYLES: TreeStyle[] = ['formal-upright', 'informal-upright', 'slanting', 'windswept', 'cascade', 'literati', 'broom', 'twin-trunk', 'forest', 'root-over-rock'];
 
 function validPot(p: unknown): p is PotStyle {
   return isObj(p) && POT_SHAPES.some((s) => s.id === p.shape) && isNum(p.size) && isStr(p.colorId);

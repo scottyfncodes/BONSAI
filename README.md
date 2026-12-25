@@ -60,6 +60,14 @@ Six species (`src/tree/species.ts`), each with its own growth, bark, foliage and
 
 Junipers, pines and plums take deadwood. A branch can be stripped to a **jin**, and the trunk carved with **shari** on the side facing the viewer. Bared wood never grows, bends or heals again, and half the trunk always stays alive to feed the crown.
 
+## Roots, rocks and forests
+
+The Pot tool also works below the branches (`src/game/planting.ts`).
+
+- **Repotting** combs out the roots. It is kind in early spring and costly at any other time. The surface roots (nebari) then spread over the following years. A pot lasts about three years before it starts to slow a tree down.
+- **Root over rock**: the tree stands on a seeded boulder (`src/tree/rock.ts`) and its roots climb down it to the soil. After a year they have gripped it for good.
+- **Forests**: up to eight more trees can share the pot. Each trunk stands on its own roots, carries its own crown and is judged on its own. The new tree finds a place where no trunk hides another from the front.
+
 ## Judging
 
 Challenges are marked by three judges (`src/game/judges.ts`), and no mark is shown until the tree is presented.

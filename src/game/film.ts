@@ -1,11 +1,11 @@
-import { generateSapling } from '../tree/generate';
 import { growthFrame } from '../tree/lapse';
 import { lerpShape } from '../tree/ops';
 import type { PrunePreview } from '../tree/ops';
 import type { Branch, BranchId, TreeState } from '../tree/types';
 import { clamp, lerp } from '../tree/vec';
 import { variantDef } from './challenges';
-import { type TreeRecord, type Workpiece, rebaseDay } from './model';
+import { type TreeRecord, type Workpiece, firstPot, rebaseDay } from './model';
+import { refit, startingTree } from './planting';
 
 /**
  * A tree's life on film. Every cut, bend and season leaves a moment behind;
@@ -33,7 +33,7 @@ export const MAX_MOMENTS = 48;
 /** The sapling a tree once was, grown again from its seed. Null if it can't be the same tree. */
 export function originOf(r: TreeRecord): Workpiece | null {
   const now = r.work.tree;
-  const sapling = generateSapling(r.species, now.seed, r.preset);
+  const sapling = refit(startingTree(r.species, now.seed, r.preset, firstPot(r.species, r.preset)), r.work.pot);
   const startDay = r.heirloom?.plantedDay ?? (r.challenge ? variantDef(r.challenge.challengeId, r.challenge.variantId)?.startDay : undefined);
   const tree = startDay === undefined ? sapling : r.heirloom ? rebaseDay(sapling, startDay) : { ...sapling, day: startDay };
   if (tree.rootId !== now.rootId || tree.nextId > now.nextId || tree.day > now.day) return null;

@@ -138,6 +138,8 @@ function NewTree() {
   const [preset, setPreset] = useState<SaplingPreset>('nursery');
   const presets: { id: SaplingPreset; unlock?: string }[] = [
     { id: 'nursery' },
+    { id: 'forest' },
+    { id: 'rock' },
     { id: 'literati', unlock: 'sapling:literati' },
     { id: 'collected', unlock: 'sapling:collected' },
   ];

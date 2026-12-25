@@ -14,10 +14,14 @@ import {
   nudgeSelected,
   openFilm,
   openPortrait,
+  plantBeside,
   previewWork,
   rearrangeStones,
+  rearrangeTrees,
   removeStone,
   removeWireFromSelected,
+  repotTree,
+  rockTree,
   selectBranch,
   selectNext,
   selectParent,
@@ -28,14 +32,17 @@ import {
   stripSelected,
   toggleSilhouette,
   toggleTurntable,
+  unrockTree,
 } from '../app/actions';
 import { emitFx, view } from '../app/bus';
 import { type StudioState, activeRecord, getState, useStore } from '../app/store';
 import { microSeason, nextSeason } from '../game/almanac';
 import { type HeirloomLink, branchLabel, type TreeRecord, type Workpiece } from '../game/model';
+import { companions, goodForRoots, gripped, refit } from '../game/planting';
 import { POT_COLORS, POT_SHAPES, STONE_KINDS } from '../game/pots';
 import { type Metric, analyze } from '../game/scoring';
 import { unlockDef } from '../game/unlocks';
+import { rootBound } from '../tree/growth';
 import { computeLayout } from '../tree/layout';
 import { canStrip, canWire, holdFraction, normaliseCutT, previewPrune } from '../tree/ops';
 import { SPECIES } from '../tree/species';
@@ -463,9 +470,51 @@ export function PotPanel({ st }: { st: StudioState }) {
         step={0.05}
         value={pot.size}
         format={(v) => `${Math.round(v * 100)}%`}
-        build={(from, v) => ({ ...from, pot: { ...from.pot, size: v } })}
+        build={(from, v) => {
+          const pot = { ...from.pot, size: v };
+          return { ...from, pot, tree: refit(from.tree, pot) };
+        }}
       />
+      <Planting st={st} />
     </div>
+  );
+}
+
+/** Work at the roots. Challenge and weekly trees stand alone, so they can only be repotted. */
+function Planting({ st }: { st: StudioState }) {
+  const record = useStore(activeRecord);
+  const { tree } = st.history.present;
+  const alone = !record?.challenge && !record?.weekly;
+  const others = companions(tree).length;
+  const bound = rootBound(tree);
+  const now = goodForRoots(tree.day);
+  return (
+      <div className="scroll-x planting" role="group" aria-label="Planting">
+        <button className="chip" onClick={repotTree} data-testid="repot">
+          Repot
+          <small>{bound > 0 ? 'pot is full of roots' : now ? 'good season for it' : 'best in early spring'}</small>
+        </button>
+        {alone && !others && (
+          <button className="chip" onClick={rockTree} data-testid="rock" disabled={gripped(tree)}>
+            {!tree.rock ? 'Set on a rock' : gripped(tree) ? 'Grown onto its rock' : 'Another rock'}
+          </button>
+        )}
+        {tree.rock && !gripped(tree) && (
+          <button className="chip" onClick={unrockTree}>
+            Lift off the rock
+          </button>
+        )}
+        {alone && !tree.rock && (
+          <button className="chip" onClick={plantBeside} data-testid="companion">
+            <IconPlus /> Plant another beside it
+          </button>
+        )}
+        {others > 0 && (
+          <button className="chip" onClick={rearrangeTrees}>
+            Rearrange
+          </button>
+        )}
+      </div>
   );
 }
 

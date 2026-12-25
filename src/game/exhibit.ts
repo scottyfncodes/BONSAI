@@ -1,6 +1,7 @@
 import { type SpeciesId, type TreeState } from '../tree/types';
 import { validateTree } from '../tree/validate';
 import type { Workpiece } from './model';
+import { MAX_COMPANIONS, companions } from './planting';
 import { type PotShape, type StoneKind, MAX_STONES, POT_COLORS, POT_SHAPES, STONE_KINDS } from './pots';
 
 /**
@@ -16,6 +17,12 @@ export interface Packed {
   health: number;
   /** id, parent index, trunk?, attachT, length, radius, divergence, roll, bend, bendAngle, bornDay, foliage, vigor, wire (-1 none, 0 aluminium, 1 copper), dead?, shari roll, shari width */
   branches: [string, ...number[]][];
+  /** branch index, x, z of the other trunks in the pot */
+  planted?: number[][];
+  /** last repotted, combed, spread */
+  roots?: number[];
+  /** seed, size, day */
+  rock?: number[];
   /** branch index, t, roll, size, day, heal */
   wounds: number[][];
   /** shape, size, colour */
@@ -50,6 +57,9 @@ export function packWork({ tree, pot, surface }: Workpiece): Packed {
     wounds: Object.values(tree.wounds)
       .filter((w) => index.has(w.branchId))
       .map((w) => [index.get(w.branchId)!, w.t, w.roll, w.size, w.day, w.heal].map(round)),
+    ...(companions(tree).length ? { planted: companions(tree).map((b) => [index.get(b.id)!, ...b.at!].map(round)) } : {}),
+    ...(tree.roots ? { roots: [tree.roots.day, tree.roots.combed, tree.roots.spread].map(round) } : {}),
+    ...(tree.rock ? { rock: [tree.rock.seed, tree.rock.size, tree.rock.day].map(round) } : {}),
     pot: [POT_SHAPES.findIndex((s) => s.id === pot.shape), round(pot.size), POT_COLORS.findIndex((c) => c.id === pot.colorId)],
     moss: round(surface.moss),
     stones: surface.stones.map((s) => [STONE_KINDS.findIndex((k) => k.id === s.kind), s.x, s.z, s.scale, s.rot].map(round)),
@@ -95,6 +105,13 @@ export function unpackWork(x: unknown): Workpiece | null {
     };
     ids.push(id);
   }
+  const planted = p.planted ?? [];
+  if (!Array.isArray(planted) || planted.length > MAX_COMPANIONS) return null;
+  for (const f of planted) {
+    if (!row(f, 3) || !ids[f[0]!]) return null;
+    branches[ids[f[0]!]!]!.at = [f[1]!, f[2]!];
+  }
+  if ((p.roots !== undefined && !row(p.roots, 3)) || (p.rock !== undefined && !row(p.rock, 3))) return null;
   const wounds: TreeState['wounds'] = {};
   for (const [i, w] of p.wounds.entries()) {
     if (!row(w, 6) || !ids[w[0]!] || !within(w[1]!, 0, 1) || !within(w[3]!, 0, 0.6) || !within(w[5]!, 0, 1)) return null;
@@ -121,6 +138,8 @@ export function unpackWork(x: unknown): Workpiece | null {
     day: p.day,
     health: p.health,
     stats: { cuts: 0, bends: 0, wiresApplied: 0, recentFoliageLoss: 0 },
+    ...(p.roots ? { roots: { day: p.roots[0]!, combed: p.roots[1]!, spread: p.roots[2]! } } : {}),
+    ...(p.rock ? { rock: { seed: p.rock[0]!, size: p.rock[1]!, day: p.rock[2]! } } : {}),
   };
   if (validateTree(tree).length) return null;
   return { tree, pot: { shape: potShape.id as PotShape, size: p.pot[1]!, colorId: potColor.id }, surface: { moss: p.moss, stones } };

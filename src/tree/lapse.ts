@@ -74,7 +74,8 @@ export function growthFrame(before: TreeState, after: TreeState, day: number): T
     const a = before.wounds[id];
     if (branches[w.branchId]) wounds[id] = a ? { ...w, heal: lerp(a.heal, w.heal, time) } : w;
   }
-  return { ...after, day: d, branches, buds, wounds };
+  const roots = after.roots && { ...after.roots, spread: lerp(before.roots?.spread ?? 0, after.roots.spread, energy) };
+  return { ...after, day: d, branches, buds, wounds, ...(roots ? { roots } : {}) };
 }
 
 function sameShape(a: Branch, b: Branch): boolean {

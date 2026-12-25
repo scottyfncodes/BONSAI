@@ -41,7 +41,9 @@ import {
   releaseShape as releaseShapeOp,
   removeWire as removeWireOp,
   setShape as setShapeOp,
+  type OpResult,
 } from '../tree/ops';
+import { goodForRoots, plantCompanion, rearrangeForest, refit, repot, setOnRock, takeOffRock } from '../game/planting';
 import { viewAxes } from '../game/scoring';
 import { SPECIES } from '../tree/species';
 import { rotateAxis } from '../tree/vec';
@@ -795,9 +797,30 @@ export function setPot(pot: Partial<PotStyle>): void {
   const st = studio();
   if (!st) return;
   const work = st.history.present;
-  commit({ ...work, pot: { ...work.pot, ...pot } });
+  const next = { ...work.pot, ...pot };
+  commit({ ...work, pot: next, tree: refit(work.tree, next) });
   sound.tap();
 }
+
+/** Do some work at the roots, or say why not. */
+function plantingWork(run: (work: Workpiece, seed: number) => OpResult, said: string): void {
+  const st = studio();
+  if (!st) return;
+  const work = st.history.present;
+  const res = run(work, Math.floor(Math.random() * 1e9));
+  if (!res.ok) return toast(res.reason, 'warn');
+  commit({ ...work, tree: res.tree });
+  sound.soil();
+  sound.haptic([8, 24, 8]);
+  if (res.note) toast(res.note, goodForRoots(work.tree.day) ? 'success' : 'warn');
+  else announce(said);
+}
+
+export const repotTree = () => plantingWork(({ tree }) => repot(tree), 'Repotted.');
+export const rockTree = () => plantingWork(({ tree, pot }, seed) => setOnRock(tree, pot, seed), 'Set on a rock.');
+export const unrockTree = () => plantingWork(({ tree }) => takeOffRock(tree), 'Lifted off the rock.');
+export const plantBeside = () => plantingWork(({ tree, pot }, seed) => plantCompanion(tree, pot, seed), 'Another tree planted.');
+export const rearrangeTrees = () => plantingWork(({ tree, pot }, seed) => ({ ok: true, tree: rearrangeForest(tree, pot, seed) }), 'Trees rearranged.');
 
 export function setSurface(surface: Partial<SurfaceStyle>, coalesce = false): void {
   const st = studio();

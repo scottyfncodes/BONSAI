@@ -1,9 +1,10 @@
-import { generateSapling, type SaplingPreset } from '../tree/generate';
+import { type SaplingPreset } from '../tree/generate';
 import { type TreeLayout, bezierPoint, childrenIndex, computeLayout, layoutBounds } from '../tree/layout';
 import { SPECIES, YEAR_DAYS, seasonOf } from '../tree/species';
 import { type Branch, type Care, DEFAULT_CARE, type SpeciesId, type TreeState } from '../tree/types';
 import { dateOfTreeDay, treeDayOf, yearFloor } from './almanac';
 import type { WeeklyLink } from './weekly';
+import { companions, startingTree } from './planting';
 import { DEFAULT_POT, DEFAULT_SURFACE, type PotStyle, type SurfaceStyle } from './pots';
 
 export type TreeStyle =
@@ -13,7 +14,10 @@ export type TreeStyle =
   | 'windswept'
   | 'cascade'
   | 'literati'
-  | 'broom';
+  | 'broom'
+  | 'twin-trunk'
+  | 'forest'
+  | 'root-over-rock';
 
 export const STYLE_LABELS: Record<TreeStyle, string> = {
   'formal-upright': 'Formal upright',
@@ -23,6 +27,9 @@ export const STYLE_LABELS: Record<TreeStyle, string> = {
   cascade: 'Cascade',
   literati: 'Literati',
   broom: 'Broom',
+  'twin-trunk': 'Twin trunk',
+  forest: 'Forest',
+  'root-over-rock': 'Root over rock',
 };
 
 /** Everything the player edits on a tree – the unit of undo/redo. */
@@ -85,6 +92,8 @@ export const PRESET_AGE: Record<SaplingPreset, number> = {
   overgrown: 7,
   collected: 38,
   literati: 12,
+  forest: 8,
+  rock: 14,
 };
 
 /** The pot each species arrives in. */
@@ -96,6 +105,13 @@ const FIRST_POT: Record<SpeciesId, Pick<PotStyle, 'shape' | 'colorId'>> = {
   plum: { shape: 'round', colorId: 'stone' },
   azalea: { shape: 'oval', colorId: 'cream' },
 };
+
+/** Forests come in a wide tray. */
+export const firstPot = (species: SpeciesId, preset: SaplingPreset): PotStyle => ({
+  ...DEFAULT_POT,
+  ...FIRST_POT[species],
+  ...(preset === 'forest' ? { shape: 'oval', size: 1.2 } : {}),
+});
 
 const NAMES = ['Kumo', 'Hoshi', 'Yūgen', 'Kaze', 'Shizuka', 'Tsuki', 'Hikari', 'Mori', 'Sora', 'Aki', 'Fuyu', 'Haru'];
 
@@ -121,6 +137,7 @@ export function createRecord(opts: {
   const seed = opts.seed ?? Math.floor(Math.random() * 1e9);
   const preset = opts.preset ?? 'nursery';
   const now = opts.now ?? Date.now();
+  const pot = opts.pot ?? firstPot(opts.species, preset);
   return {
     id: newId(),
     name: opts.name ?? suggestName(seed, opts.species),
@@ -131,8 +148,8 @@ export function createRecord(opts: {
     updatedAt: now,
     baseAgeYears: PRESET_AGE[preset],
     work: {
-      tree: generateSapling(opts.species, seed, preset),
-      pot: opts.pot ?? { ...DEFAULT_POT, ...FIRST_POT[opts.species] },
+      tree: startingTree(opts.species, seed, preset, pot),
+      pot,
       surface: { ...DEFAULT_SURFACE, stones: [] },
     },
     care: { ...DEFAULT_CARE },
@@ -157,7 +174,14 @@ export function rebaseDay(tree: TreeState, day: number): TreeState {
   for (const [id, b] of Object.entries(tree.branches)) branches[id] = { ...b, bornDay: b.bornDay + by };
   const wounds: TreeState['wounds'] = {};
   for (const [id, w] of Object.entries(tree.wounds)) wounds[id] = { ...w, day: w.day + by };
-  return { ...tree, day, branches, wounds };
+  return {
+    ...tree,
+    day,
+    branches,
+    wounds,
+    ...(tree.roots ? { roots: { ...tree.roots, day: tree.roots.day + by } } : {}),
+    ...(tree.rock ? { rock: { ...tree.rock, day: tree.rock.day + by } } : {}),
+  };
 }
 
 /** Days the Heirloom has yet to live to reach the present moment. */
@@ -194,7 +218,7 @@ export function trunkChain(tree: TreeState): string[] {
   const chain = [tree.rootId];
   for (;;) {
     const cur = chain[chain.length - 1]!;
-    const next = (kids.get(cur) ?? []).find((c) => tree.branches[c]!.kind === 'trunk');
+    const next = (kids.get(cur) ?? []).find((c) => tree.branches[c]!.kind === 'trunk' && !tree.branches[c]!.at);
     if (!next) break;
     chain.push(next);
   }
@@ -203,6 +227,9 @@ export function trunkChain(tree: TreeState): string[] {
 
 /** Infer the classical style from the tree's actual geometry. */
 export function detectStyle(tree: TreeState, layout: TreeLayout = computeLayout(tree)): TreeStyle {
+  if (tree.rock) return 'root-over-rock';
+  const others = companions(tree).length;
+  if (others) return others === 1 ? 'twin-trunk' : 'forest';
   const chain = trunkChain(tree);
   const base = layout.get(chain[0]!)!;
   const apex = layout.get(chain[chain.length - 1]!)!;
@@ -257,6 +284,7 @@ export function speciesName(id: SpeciesId): string {
 /** Plain-language name for a branch's role in the tree. */
 export function branchLabel(tree: TreeState, b: Branch): string {
   if (b.dead) return 'Jin';
+  if (b.at) return 'Companion trunk';
   if (b.kind === 'trunk') return b.parentId === null ? 'Trunk base' : 'Trunk (leader)';
   let depth = 0;
   let cur: Branch | undefined = b;
