@@ -2,6 +2,7 @@ import { navigate } from '../app/actions';
 import { type Route, useStore } from '../app/store';
 import { Challenges } from './Challenges';
 import { Collection } from './Collection';
+import { Exhibition } from './Exhibition';
 import { FilmMode } from './FilmMode';
 import { Gallery } from './Gallery';
 import { IconTabChallenges, IconTabCollection, IconTabGallery, IconTabStudio } from './icons';
@@ -44,6 +45,7 @@ export function App() {
       </nav>
       <PortraitMode />
       <FilmMode />
+      <Exhibition />
       <Sheets />
       <div className="sr-only" role="status" aria-live="polite">
         {announcement}

@@ -3,6 +3,7 @@ import { type TreeLayout, bezierPoint, childrenIndex, computeLayout, layoutBound
 import { SPECIES, YEAR_DAYS, seasonOf } from '../tree/species';
 import { type Branch, type Care, DEFAULT_CARE, type SpeciesId, type TreeState } from '../tree/types';
 import { dateOfTreeDay, treeDayOf, yearFloor } from './almanac';
+import type { WeeklyLink } from './weekly';
 import { DEFAULT_POT, DEFAULT_SURFACE, type PotStyle, type SurfaceStyle } from './pots';
 
 export type TreeStyle =
@@ -75,6 +76,7 @@ export interface TreeRecord {
   challenge: ChallengeLink | null;
   history: ChallengeAttempt[];
   heirloom?: HeirloomLink;
+  weekly?: WeeklyLink;
 }
 
 export const PRESET_AGE: Record<SaplingPreset, number> = {

@@ -81,6 +81,15 @@ Every cut, bend and season is recorded (`src/app/recorder.ts`), and undone work 
 - Videos are H.264 MP4, 9:16, silent, encoded on the device with WebCodecs and written by `src/render/mp4.ts`. Nothing is uploaded. Where WebCodecs is missing, films can still be watched.
 - Moments live in IndexedDB beside portraits. Neither is part of the backup file.
 
+## Tree of the week
+
+Every Monday (00:00 UTC) everyone gets the same sapling (`src/game/weekly.ts`), three of its years to grow it, and a gallery to show it in.
+
+- **What is shared**: the shape of the tree, its pot, and a name picked from fixed word lists. There is no text from strangers anywhere, no account and no personal data. Connections are only stored as a salted hash that changes every week, and entries are deleted after 60 days.
+- **Server**: one function, `api/gallery.js`, bundled from `server/` by `npm run build`. It rebuilds and checks every tree with the game's own rules (`src/game/exhibit.ts`) before keeping it.
+- **Storage**: a private [Vercel Blob](https://vercel.com/docs/vercel-blob) store connected to the project. Without one the function answers "not open yet" and the gallery shows the studio's own trees (`src/game/house.ts`). Preview deployments keep a separate gallery.
+- **Moderation**: three reports from different connections take a tree down. To review one, look under `production/r/{week}/{entry}/` in the store: delete those files to put the tree back, or delete `production/e/{week}/{entry}.json` to remove it for good.
+
 ## Save data
 
 Saves live on this device only (localStorage + IndexedDB):

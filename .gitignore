@@ -1,5 +1,6 @@
 node_modules
 dist
+build-api
 .vercel
 playwright-report
 test-results

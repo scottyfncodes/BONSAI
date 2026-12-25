@@ -1,8 +1,10 @@
 import { sound } from '../audio/sound';
 import { CHALLENGES, bestOf, challengeDef, evaluateChallenge, restLeft, rewardsFor, variantDef } from '../game/challenges';
 import { spanWords } from '../game/almanac';
+import { type NamePick, weekOf, weeklyDaysLeft, weeklyTree } from '../game/weekly';
 import { type TreeRecord, type Workpiece, branchLabel, createHeirloom, createRecord, daysBehind, newId, suggestName } from '../game/model';
 import { type PotStyle, type Stone, type StoneKind, type SurfaceStyle, MAX_STONES } from '../game/pots';
+import { showTree, withdrawTree } from './gallery';
 import { forgetFilm, startRecorder } from './recorder';
 import { unlockDef } from '../game/unlocks';
 import { browserKV, type KV } from '../persist/kv';
@@ -42,7 +44,7 @@ import { mulberry32 } from '../tree/rng';
 import type { BranchId, Care, SpeciesId } from '../tree/types';
 import { clock, emitFx, view } from './bus';
 import { runGrowth } from './growthClient';
-import { type Route, type Sheet, type StudioState, type ToolId, activeRecord, getState, heirloomOf, setState } from './store';
+import { type Route, type Sheet, type StudioState, type ToolId, activeRecord, getState, heirloomOf, setState, weeklyRecord } from './store';
 
 let kv: KV | null = null;
 const SAVE_DELAY = 450;
@@ -375,6 +377,52 @@ export function plantHeirloom(species: SpeciesId, name: string, southern: boolea
   toast('Planted. It will be here whenever you come back.', 'success');
 }
 
+/** Put this week's sapling on the bench: the same one for everyone. */
+export function startWeekly(): void {
+  const mine = weeklyRecord(getState());
+  if (mine) return openTree(mine.id);
+  const { week, species, preset, seed } = weeklyTree(weekOf());
+  const r = { ...createRecord({ species, preset, seed }), weekly: { week, shown: null, entry: null } };
+  addRecord(r);
+  openTree(r.id);
+  sound.rustle(0.6);
+  toast('You have three of its years. Show it whenever you’re ready.');
+}
+
+export async function showWeekly(id: string, name: NamePick): Promise<void> {
+  const r = getState().trees[id];
+  if (!r?.weekly) return;
+  try {
+    const entry = await showTree(r.work, name);
+    updateRecord(id, (x) => (x.weekly ? { ...x, weekly: { ...x.weekly, shown: name, entry } } : x));
+    sound.confirm();
+    openExhibition(r.weekly.week);
+  } catch (e) {
+    toast((e as Error).message, 'error');
+  }
+}
+
+export async function takeDownWeekly(id: string): Promise<void> {
+  const r = getState().trees[id];
+  if (!r?.weekly) return;
+  try {
+    await withdrawTree(r.weekly.week);
+    updateRecord(id, (x) => (x.weekly ? { ...x, weekly: { ...x.weekly, shown: null, entry: null } } : x));
+    setState({ sheet: null });
+    toast('Taken down. It may linger for a minute or two.', 'success');
+  } catch (e) {
+    toast((e as Error).message, 'error');
+  }
+}
+
+export function openExhibition(week: number): void {
+  setState({ exhibition: week, sheet: null });
+}
+
+export function closeExhibition(): void {
+  setState({ exhibition: null });
+}
+
 export function renameTree(id: string, name: string): void {
   const clean = name.trim().slice(0, 40);
   if (!clean) return;
@@ -391,6 +439,9 @@ export function deleteTree(id: string): void {
   pending.delete(id);
   if (kv) deleteStored(kv, id, order);
   forgetFilm(id);
+  const weekly = s.trees[id]?.weekly;
+  // Best effort: if it can't be reached now, the gallery forgets it by itself after 60 days.
+  if (weekly?.shown) void withdrawTree(weekly.week).catch(() => {});
   setState({ trees, order, sheet: null });
   if (s.activeId === id) {
     const next = order[0];
@@ -626,7 +677,11 @@ export function removeWireFromSelected(): void {
 /** Let time pass for the tree on the bench. The Heirloom can't be hurried: it follows the calendar. */
 export async function grow(days: number): Promise<void> {
   const id = getState().activeId;
-  if (id && !getState().trees[id]?.heirloom) await passTime(days);
+  const r = id ? getState().trees[id] : null;
+  if (!r || r.heirloom) return;
+  const left = weeklyDaysLeft(r.weekly, studio()!.history.present.tree.day);
+  if (left <= 0) toast('Its three years are up. It can grow on once the week is over.');
+  else await passTime(Math.min(days, left));
 }
 
 /** Bring the Heirloom up to today, showing what happened while the player was away. */

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { ChallengeResult } from '../game/challenges';
 import type { TreeRecord, Workpiece } from '../game/model';
+import { weekOf } from '../game/weekly';
 import type { Profile } from '../persist/save';
 import type { GrowthReport } from '../tree/growth';
 import type { History } from '../tree/history';
@@ -35,6 +36,7 @@ export interface StudioState {
 export type Sheet =
   | { kind: 'newTree' }
   | { kind: 'heirloom' }
+  | { kind: 'showTree'; treeId: string }
   | { kind: 'treeOptions'; treeId: string }
   | { kind: 'rename'; treeId: string }
   | { kind: 'confirmDelete'; treeId: string }
@@ -61,6 +63,8 @@ export interface AppState {
   portraitId: string | null;
   /** Tree whose life film is playing, if any. */
   filmId: string | null;
+  /** Week whose gallery is being walked, if any. */
+  exhibition: number | null;
   webgl: 'ok' | 'unavailable' | 'lost';
   /** Collection thumbnails (data URLs), keyed by tree id. */
   thumbs: Record<string, string>;
@@ -94,6 +98,7 @@ let state: AppState = {
   sheet: null,
   portraitId: null,
   filmId: null,
+  exhibition: null,
   webgl: 'ok',
   thumbs: {},
   galleryVersion: 0,
@@ -125,4 +130,7 @@ export function useStore<T>(selector: (s: AppState) => T): T {
 export const presentWork = (s: AppState): Workpiece | null => s.studio?.history.present ?? null;
 /** The tree on the real calendar, once planted. */
 export const heirloomOf = (s: AppState): TreeRecord | null => Object.values(s.trees).find((r) => r.heirloom) ?? null;
+/** The player's tree for a week, once started. */
+export const weeklyRecordOf = (s: AppState, week: number): TreeRecord | null => Object.values(s.trees).find((r) => r.weekly?.week === week) ?? null;
+export const weeklyRecord = (s: AppState): TreeRecord | null => weeklyRecordOf(s, weekOf());
 export const activeRecord = (s: AppState): TreeRecord | null => (s.activeId ? (s.trees[s.activeId] ?? null) : null);

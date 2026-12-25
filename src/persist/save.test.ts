@@ -89,6 +89,10 @@ describe('save / load', () => {
     const bad = rec(6) as unknown as Record<string, unknown>;
     bad.work = { ...(bad.work as object), pot: { shape: 'teacup', size: 1, colorId: 'clay' } };
     expect(validateRecord(bad)).toContain('pot');
+    const weekly = (w: unknown) => validateRecord({ ...rec(5), weekly: w });
+    expect(weekly({ week: 155, shown: [1, 2], entry: 'abc' })).toEqual([]);
+    expect(weekly({ week: 155, shown: null, entry: null })).toEqual([]);
+    expect(weekly({ week: 155, shown: ['<b>', 2], entry: null })).toContain('weekly');
   });
 
   it('reports a full disk instead of throwing', () => {

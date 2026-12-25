@@ -4,6 +4,7 @@ import { CHALLENGES } from '../game/challenges';
 import { unlockDef } from '../game/unlocks';
 import { SPECIES } from '../tree/species';
 import { ChallengeArt, Seal } from './art';
+import { WeeklyCard } from './Weekly';
 import { JudgeCards, Stars } from './Judges';
 import { IconCheck, IconChevron, IconLock } from './icons';
 
@@ -22,6 +23,7 @@ export function Challenges() {
             <p>Three judges, three tastes. They mark your tree only when you present it.</p>
           </div>
         </div>
+        <WeeklyCard />
         <JudgeCards />
         {CHALLENGES.map((def) => {
           const bestStars = Math.max(0, ...def.variants.map((v) => profile.best[v.id]?.stars ?? 0));
