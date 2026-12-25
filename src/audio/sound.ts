@@ -190,6 +190,17 @@ class SoundEngine {
     this.tone(ctx, { t: t + 0.09, freq: 987.8, dur: 0.6, gain: 0.05 });
   }
 
+  /** A seal pressed to paper: a dull knock, then a low bell. */
+  stamp(): void {
+    const ctx = this.ready('stamp', 300);
+    if (!ctx) return;
+    const t = ctx.currentTime + 0.32;
+    this.noiseBurst(ctx, { t, dur: 0.09, freq: 240, q: 1.4, gain: 0.3 });
+    this.tone(ctx, { t, freq: 98, dur: 0.16, gain: 0.12, type: 'triangle', glide: 74 });
+    this.tone(ctx, { t: t + 0.12, freq: 523.3, dur: 1.4, gain: 0.05 });
+    this.tone(ctx, { t: t + 0.12, freq: 784, dur: 1.1, gain: 0.025 });
+  }
+
   /** Very soft selection tick. */
   tap(): void {
     const ctx = this.ready('tap', 40);

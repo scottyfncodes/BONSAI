@@ -112,6 +112,7 @@ export function validateRecord(r: unknown): string[] {
   if (!Array.isArray(r.history) || !r.history.every(validAttempt)) errs.push('history');
   if (!validHeirloom(r.heirloom)) errs.push('heirloom');
   if (!validWeekly(r.weekly)) errs.push('weekly');
+  if (r.lesson !== undefined && !(isObj(r.lesson) && isStr(r.lesson.id) && typeof r.lesson.done === 'boolean')) errs.push('lesson');
   return errs;
 }
 

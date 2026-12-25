@@ -45,6 +45,7 @@ import {
 } from '../tree/ops';
 import { goodForRoots, plantCompanion, rearrangeForest, refit, repot, setOnRock, takeOffRock } from '../game/planting';
 import { viewAxes } from '../game/scoring';
+import { LESSONS, MASTERY_REWARD, checkLesson, lessonDef, lessonKey, lessonTree } from '../game/lessons';
 import { SPECIES } from '../tree/species';
 import { rotateAxis } from '../tree/vec';
 import { mulberry32 } from '../tree/rng';
@@ -921,6 +922,33 @@ export function startChallenge(challengeId: string, variantId: string): void {
   addRecord(r);
   openTree(r.id);
   toast(def.tagline, 'info');
+}
+
+/** Begin a lesson of the apprenticeship on its own tree. */
+export function startLesson(id: string): void {
+  const l = lessonDef(id);
+  if (!l) return;
+  const r = lessonTree(l);
+  addRecord(r);
+  openTree(r.id);
+}
+
+/** Put the seal to a finished lesson. The tree stays on the bench, now free to become anything. */
+export function finishLesson(): void {
+  const s = getState();
+  const r = s.activeId ? s.trees[s.activeId] : null;
+  const l = r?.lesson && !r.lesson.done ? lessonDef(r.lesson.id) : undefined;
+  if (!r || !l || !checkLesson(l, r.work, view.yaw).every((x) => x.met)) return;
+  updateRecord(r.id, (rec) => ({ ...rec, lesson: { id: l.id, done: true } }));
+  updateProfile((p) => {
+    const claimed = [...new Set([...p.claimed, lessonKey(l.id)])];
+    const all = LESSONS.every((x) => claimed.includes(lessonKey(x.id)));
+    return { ...p, claimed, unlocks: all ? [...new Set([...p.unlocks, MASTERY_REWARD])] : p.unlocks };
+  });
+  sound.stamp();
+  sound.haptic([0, 60, 24]);
+  announce(`${l.title}, sealed.`);
+  openSheet({ kind: 'lessonDone', lessonId: l.id });
 }
 
 export function submitChallenge(): void {

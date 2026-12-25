@@ -2009,6 +2009,138 @@ h3 {
   color: var(--ink-2);
 }
 
+/* The apprenticeship: nine ink drawings, sealed one by one. */
+.lessons-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.lessons-count {
+  font-family: var(--serif);
+  font-size: 19px;
+  color: var(--vermilion-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.lessons {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.lesson {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 6px 10px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.lesson.next {
+  border-color: var(--ink);
+}
+
+.lesson small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--vermilion-ink);
+}
+
+.style-art {
+  display: block;
+  width: 100%;
+  max-width: 84px;
+}
+
+.lesson-seal {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  transform: rotate(5deg);
+}
+
+.lesson-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+
+.lesson-top .style-art {
+  flex: none;
+  width: 96px;
+  max-width: none;
+}
+
+.lesson-top .hint,
+.lesson-top h2 {
+  margin: 2px 0 0;
+}
+
+.lesson-steps {
+  margin: 0 0 18px;
+  padding-left: 20px;
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+
+.lesson-steps li {
+  padding: 3px 0 3px 4px;
+}
+
+.lesson-steps li::marker {
+  color: var(--vermilion-ink);
+  font-weight: 650;
+}
+
+.lesson-done {
+  text-align: center;
+}
+
+.lesson-plate {
+  position: relative;
+  width: 190px;
+  margin: 4px auto 16px;
+}
+
+.lesson-plate .style-art {
+  max-width: none;
+}
+
+.stamp {
+  position: absolute;
+  right: -10px;
+  bottom: 4px;
+  transform: rotate(6deg);
+  animation: stamp 0.34s 0.24s cubic-bezier(0.3, 0, 0.6, 1) backwards;
+}
+
+@keyframes stamp {
+  from {
+    opacity: 0;
+    transform: rotate(-4deg) scale(1.9);
+  }
+}
+
+.req-open {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 3px 1.5px 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--stone);
+}
+
 .names {
   display: grid;
   grid-template-columns: 1fr 1fr;

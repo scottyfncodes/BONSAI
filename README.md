@@ -68,6 +68,12 @@ The Pot tool also works below the branches (`src/game/planting.ts`).
 - **Root over rock**: the tree stands on a seeded boulder (`src/tree/rock.ts`) and its roots climb down it to the soil. After a year they have gripped it for good.
 - **Forests**: up to eight more trees can share the pot. Each trunk stands on its own roots, carries its own crown and is judged on its own. The new tree finds a place where no trunk hides another from the front.
 
+## The apprenticeship
+
+Nine classical styles, one prepared tree for each (`src/game/lessons.ts`), on the Challenges page. A lesson is three or four things to bring about. They are checked on the live tree with the same layout and analysis the judges use, so undoing the work undoes the step. There are no marks, no clock and no fixed order.
+
+`lessons.test.ts` works through every lesson with the tools a player has, so a change to growth or bending that makes one impossible fails the tests. Seals are kept in the profile as `lesson:<id>`; all nine earn a pot glaze.
+
 ## Judging
 
 Challenges are marked by three judges (`src/game/judges.ts`), and no mark is shown until the tree is presented.

@@ -519,3 +519,41 @@ test('roots: repot, stand a tree on a rock, and grow a forest from a tray of sap
   await expect(page.getByTestId('viewport').locator('canvas')).toBeVisible();
   expect(feet(await tree())).toBe(5);
 });
+
+test('the apprenticeship: a lesson checks itself off as you work, and ends in a seal that stays', async ({ page }) => {
+  await open(page);
+  await page.getByTestId('tab-challenges').click();
+  await page.getByTestId('lesson-root-over-rock').click();
+  await page.getByTestId('begin-lesson').click();
+  const hud = page.getByTestId('lesson-hud');
+  await expect(hud).toContainText('0 of 3');
+  await expect(hud).toContainText('Set the tree on a rock');
+
+  await page.getByTestId('tool-pot').click();
+  await page.getByTestId('rock').click();
+  await expect(hud).toContainText('1 of 3');
+  // Undoing the work undoes the step: it is the tree that is checked, not the taps.
+  await page.getByTestId('undo').click();
+  await expect(hud).toContainText('0 of 3');
+  await page.getByTestId('redo').click();
+
+  await page.getByTestId('tool-prune').click();
+  for (let i = 0; i < 12 && !/2 of 3/.test((await hud.textContent())!); i++) {
+    await page.keyboard.press(']');
+    await page.getByTestId('cut-button').click();
+    await page.waitForTimeout(500);
+  }
+  await expect(hud).toContainText('2 of 3');
+
+  await page.getByTestId('tool-grow').click();
+  await page.getByTestId('grow-year').click();
+  await expect(page.getByTestId('lesson-button')).toHaveText('Seal it', { timeout: 30_000 });
+  await page.getByTestId('lesson-button').click();
+  await expect(page.getByTestId('lesson-done')).toBeVisible();
+  // The tree is an ordinary tree now, and the seal survives a reload.
+  await expect(hud).toHaveCount(0);
+  await waitSaved(page);
+  await page.reload();
+  await page.getByTestId('tab-challenges').click();
+  await expect(page.getByTestId('lesson-root-over-rock')).toHaveAccessibleName('Root over rock, sealed');
+});
