@@ -36,6 +36,8 @@ export interface ChallengeAttempt {
   score: number;
   stars: number;
   at: number;
+  /** The tree's own day when it was judged (absent on trees judged by the first panel). */
+  day?: number;
 }
 
 /** A challenge in progress (or finished) on this tree. */

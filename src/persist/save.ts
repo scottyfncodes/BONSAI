@@ -1,3 +1,4 @@
+import type { Best } from '../game/challenges';
 import type { ChallengeAttempt, ChallengeLink, TreeRecord, TreeStyle } from '../game/model';
 import { MAX_STONES, POT_SHAPES, type PotStyle, type SurfaceStyle } from '../game/pots';
 import { SPECIES_IDS } from '../tree/species';
@@ -39,7 +40,7 @@ export interface Profile {
   unlocks: string[];
   /** Reward keys like "windswept:2" that have been granted – prevents double rewards. */
   claimed: string[];
-  best: Record<string, { score: number; stars: number }>;
+  best: Record<string, Best>;
   activeTreeId: string | null;
   settings: Settings;
   /** Onboarding step reached (0 = not started, 99 = finished). */
@@ -75,7 +76,7 @@ function validSurface(s: unknown): s is SurfaceStyle {
 }
 
 function validAttempt(a: unknown): a is ChallengeAttempt {
-  return isObj(a) && isStr(a.challengeId) && isStr(a.variantId) && isNum(a.score) && isNum(a.stars) && isNum(a.at);
+  return isObj(a) && isStr(a.challengeId) && isStr(a.variantId) && isNum(a.score) && isNum(a.stars) && isNum(a.at) && (a.day === undefined || isNum(a.day));
 }
 
 function validChallenge(c: unknown): c is ChallengeLink | null {

@@ -21,16 +21,16 @@ import {
 } from '../app/actions';
 import { type Sheet, useStore } from '../app/store';
 import { sound } from '../audio/sound';
-import { challengeDef, variantDef } from '../game/challenges';
+import { STAR_THRESHOLDS, challengeDef, variantDef } from '../game/challenges';
 import { STYLE_LABELS, type TreeStyle, styleOf } from '../game/model';
 import { unlockDef } from '../game/unlocks';
 import { PRESET_LABELS, type SaplingPreset } from '../tree/generate';
 import { SPECIES, SPECIES_IDS } from '../tree/species';
 import type { SpeciesId } from '../tree/types';
 import { downloadBlob } from './Gallery';
-import { IconCamera, IconCircleCheck, IconCircleX, IconDownload, IconLock, IconPencil, IconPlus, IconSettings, IconTrash, TreeMark } from './icons';
+import { IconCamera, IconDownload, IconLock, IconPencil, IconPlus, IconSettings, IconTrash, TreeMark } from './icons';
+import { JudgeCards, Verdicts } from './Judges';
 import { MetricBar } from './Panels';
-import { Stars } from './Studio';
 
 export function Sheets() {
   const sheet = useStore((s) => s.sheet);
@@ -258,9 +258,7 @@ function ChallengeIntro({ challengeId, variantId }: { challengeId: string; varia
         {v.maxPrimaries !== undefined && <li>Keep at most {v.maxPrimaries} primary branches.</li>}
         {v.maxCrossings !== undefined && <li>At most {v.maxCrossings} crossing branch visible from the front.</li>}
       </ul>
-      <p className="hint" style={{ marginBottom: 14 }}>
-        Judged on: {Object.keys(def.weights).join(', ')}. Stars at 60 · 74 · 87.
-      </p>
+      <JudgeCards />
       {existing.length > 0 && (
         <button className="btn wide" style={{ marginBottom: 8 }} onClick={() => openTree(existing[0]!.id)}>
           Continue your attempt
@@ -273,56 +271,40 @@ function ChallengeIntro({ challengeId, variantId }: { challengeId: string; varia
   );
 }
 
+const HEADLINES = ['A promising start', 'A worthy tree', 'Beautifully done', 'A masterpiece'] as const;
+
 function ChallengeResultView({ sheet }: { sheet: Extract<NonNullable<Sheet>, { kind: 'challengeResult' }> }) {
   const { result, unlocked } = sheet;
   const r = useStore((s) => s.trees[sheet.treeId]);
   const def = r?.challenge ? challengeDef(r.challenge.challengeId) : undefined;
-  const headline = !result.passed
-    ? 'Not quite ready for the judges'
-    : result.stars === 3
-      ? 'A masterpiece'
-      : result.stars === 2
-        ? 'Beautifully done'
-        : result.stars === 1
-          ? 'A worthy tree'
-          : 'A promising start';
+  const next = STAR_THRESHOLDS.find((t) => t > result.score);
   return (
     <>
-      <div className="eyebrow">{def?.title ?? 'Challenge'} · judged</div>
-      <h2>{headline}</h2>
-      <div className="result-score">
-        <span className="big" data-testid="result-score">
-          {result.score}
-        </span>
-        <Stars n={result.stars} />
-      </div>
-      {result.requirements.map((q) => (
-        <div key={q.label} className={`req ${q.met ? 'met' : 'unmet'}`}>
-          {q.met ? <IconCircleCheck /> : <IconCircleX />}
-          <span>
-            {q.label}
-            <small>{q.detail}</small>
-          </span>
+      <div className="eyebrow">{def?.title ?? 'Challenge'} · the judges</div>
+      <Verdicts result={result} />
+      <div className="reveal" style={{ animationDelay: '3.1s' }}>
+        <h2>{HEADLINES[result.stars]}</h2>
+        <p className="hint">{next ? `The next star is at ${next}.` : 'Three stars. There is nothing left to add, or take away.'} The panel will look again after a season.</p>
+        {unlocked.length > 0 && (
+          <div className="unlock-banner" role="status">
+            <strong>Unlocked</strong>
+            {unlockNames(unlocked).join(' · ')}
+          </div>
+        )}
+        <details className="score-sheet">
+          <summary>What they saw</summary>
+          {result.metrics.map((m) => (
+            <MetricBar key={m.id} m={m} />
+          ))}
+        </details>
+        <div className="row">
+          <button className="btn grow" onClick={closeSheet}>
+            Back to the tree
+          </button>
+          <button className="btn primary grow" onClick={() => navigate('challenges')}>
+            All challenges
+          </button>
         </div>
-      ))}
-      {unlocked.length > 0 && (
-        <div className="unlock-banner" role="status">
-          <strong>Unlocked</strong>
-          {unlockNames(unlocked).join(' · ')}
-        </div>
-      )}
-      <div style={{ margin: '8px 0 14px' }}>
-        {result.metrics.map((m) => (
-          <MetricBar key={m.id} m={m} />
-        ))}
-      </div>
-      <div className="row">
-        <button className="btn grow" onClick={closeSheet}>
-          Keep refining
-        </button>
-        <button className="btn primary grow" onClick={() => navigate('challenges')}>
-          All challenges
-        </button>
       </div>
     </>
   );

@@ -1,4 +1,8 @@
 import { expect, type Page, test } from '@playwright/test';
+import { challengeDef, evaluateChallenge, variantDef } from '../src/game/challenges';
+import { analyze } from '../src/game/scoring';
+import { prune } from '../src/tree/ops';
+import type { TreeState } from '../src/tree/types';
 
 /** Read the active tree straight from storage – what the player would get back after a reload. */
 async function savedActive(page: Page) {
@@ -167,23 +171,64 @@ test('wire, growth and pot changes are real and saved', async ({ page }) => {
   expect((await savedActive(page))!.pot.shape).toBe('oval');
 });
 
-test('a challenge can be played from start to judging', async ({ page }) => {
+test('a challenge: the brief first, then three judges, then a season of rest', async ({ page }) => {
   await open(page);
   await page.getByTestId('tab-challenges').click();
-  await page.getByTestId('variant-windswept-juniper').click();
+  await page.getByTestId('variant-exhibition-pine').click();
   await page.getByTestId('begin-challenge').click();
-  await expect(page.getByTestId('challenge-hud')).toBeVisible();
-  // Make a cut so the attempt has a move recorded.
-  await page.keyboard.press(']');
-  await page.getByTestId('cut-button').click();
-  await page.waitForTimeout(600);
+  const hud = page.getByTestId('challenge-hud');
+  await expect(hud).toBeVisible();
+
+  // Too many branches: the tree can't be presented yet, and no mark leaks out.
+  await expect(hud).toContainText('To do');
+  await page.getByTestId('submit-challenge').click();
+  await expect(page.getByTestId('hud-detail')).toContainText('primary branches');
+  await expect(page.getByTestId('sheet-challengeResult')).toHaveCount(0);
+  await page.getByTestId('submit-challenge').click();
+  await waitSaved(page);
+
+  // Prune with the real rules until it meets the brief, as a player would.
+  const saved = (await savedActive(page))!;
+  const def = challengeDef('exhibition')!;
+  const variant = variantDef('exhibition', 'exhibition-pine')!;
+  const record = await page.evaluate((id) => JSON.parse(localStorage.getItem(`bonsai.v1.tree.${id}`)!).record, saved.id);
+  const unmet = (tree: TreeState) =>
+    evaluateChallenge({ ...record, work: { ...record.work, tree } }, def, variant, 0.35).requirements.filter((q) => !q.met).length * 100 +
+    analyze({ ...record.work, tree }, 0.35).facts.crossings * 5 +
+    analyze({ ...record.work, tree }, 0.35).facts.primaries;
+  let tree: TreeState = record.work.tree;
+  for (let i = 0; i < 12 && unmet(tree) >= 100; i++) {
+    const options = Object.values(tree.branches)
+      .filter((b) => b.kind === 'branch' && tree.branches[b.parentId!]?.kind === 'trunk')
+      .flatMap((b) => {
+        const r = prune(tree, b.id, 0);
+        return r.ok ? [r.tree] : [];
+      });
+    tree = options.sort((x, y) => unmet(x) - unmet(y))[0]!;
+  }
+  expect(unmet(tree)).toBeLessThan(100);
+  await page.evaluate(
+    ([id, t]) => {
+      const key = `bonsai.v1.tree.${id}`;
+      const file = JSON.parse(localStorage.getItem(key as string)!);
+      file.record.work.tree = t;
+      localStorage.setItem(key as string, JSON.stringify(file));
+    },
+    [saved.id, tree] as const,
+  );
+  await page.reload();
+  await cameraAtRest(page);
+
+  await expect(page.getByTestId('submit-challenge')).toHaveText('Present');
   await page.getByTestId('submit-challenge').click();
   await expect(page.getByTestId('sheet-challengeResult')).toBeVisible();
+  const marks = await Promise.all(['ishi', 'kaede', 'sen'].map(async (j) => Number(await page.getByTestId(`mark-${j}`).textContent())));
   const score = Number(await page.getByTestId('result-score').textContent());
-  expect(score).toBeGreaterThanOrEqual(0);
-  expect(score).toBeLessThanOrEqual(100);
-  await page.getByRole('button', { name: 'All challenges' }).click();
-  await expect(page.getByTestId('variant-windswept-juniper')).toContainText(/best \d+/);
+  expect(score).toBe(Math.round((marks[0]! + marks[1]! + marks[2]!) / 3));
+  await page.getByRole('button', { name: 'Back to the tree' }).click();
+  await expect(hud).toContainText('the panel returns in 90 days');
+  await page.getByTestId('tab-challenges').click();
+  await expect(page.getByTestId('variant-exhibition-pine')).toContainText(`best ${score}`);
 });
 
 test('portrait capture lands in the gallery', async ({ page }) => {
